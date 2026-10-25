@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SKET BPポータル</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;background:#F7F8FA;color:#1A1D23;font-size:14px;line-height:1.6}
+.wrap{max-width:860px;margin:0 auto;padding:16px}
+header{background:#fff;border-bottom:1px solid #E4E6EA}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;padding-bottom:12px}
+.brand{font-weight:700;font-size:16px}.brand span{color:#0F9D6E}
+.who{font-size:12px;color:#6B7280;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.box{background:#fff;border:1px solid #E4E6EA;border-radius:10px;padding:18px;margin-bottom:14px}
+.ttl{font-size:16px;font-weight:700;margin-bottom:6px}
+.desc{font-size:12px;color:#6B7280;margin-bottom:12px}
+label.f{display:block;font-size:12px;font-weight:600;color:#374151;margin:10px 0 4px}
+label.f em{color:#DC2626;font-style:normal;margin-left:4px}
+input.i,select.i,textarea.i{width:100%;padding:8px 10px;border:1px solid #E4E6EA;border-radius:7px;font-size:14px;background:#F7F8FA;color:#1A1D23;font-family:inherit}
+textarea.i{min-height:140px;resize:vertical}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>div{flex:1;min-width:180px}
+.btn{padding:9px 18px;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+.btn-p{background:#0F9D6E;color:#fff}.btn-p:disabled{background:#9CA3AF;cursor:default}
+.btn-l{background:#F3F4F6;color:#374151}.btn-s{padding:5px 10px;font-size:12px}
+.btn-x{background:none;color:#6B7280;padding:4px 8px;font-size:12px}
+.tabs{display:flex;gap:6px;margin-bottom:14px}
+.tab{padding:8px 16px;border-radius:20px;border:1px solid #E4E6EA;background:#fff;font-size:13px;font-weight:600;cursor:pointer;color:#374151}
+.tab.on{background:#0F9D6E;border-color:#0F9D6E;color:#fff}
+.err{color:#DC2626;font-size:12px;margin-top:8px;white-space:pre-wrap}
+.ok{color:#0F7A57;font-size:13px;margin-top:8px;white-space:pre-wrap}
+.card{background:#fff;border:1px solid #E4E6EA;border-left:4px solid #0F9D6E;border-radius:8px;padding:14px;margin-bottom:10px}
+.card.staff{border-left-color:#6366F1}
+.card .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.kind{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:#E8F7F2;color:#0F7A57}
+.card.staff .kind{background:#EEF2FF;color:#4338CA}
+.chk{display:flex;align-items:flex-start;gap:6px;font-size:12px;margin-top:10px;color:#374151}
+.chk input{margin-top:3px}
+.list .it{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #F0F1F3}
+.list .it{flex-wrap:wrap}
+.list .it>div:first-child{min-width:0;flex:1 1 240px;overflow-wrap:anywhere}
+.list .act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.btn-s{white-space:nowrap}
+.info{color:#1D4ED8;background:#EFF6FF;border-radius:7px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+.list .it:last-child{border-bottom:none}
+.list .nm{font-weight:600}.list .meta{font-size:12px;color:#6B7280}
+.st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.st-active{background:#E8F7F2;color:#0F7A57}.st-proposing{background:#DBEAFE;color:#1D4ED8}.st-closed{background:#F3F4F6;color:#6B7280}
+.center{max-width:420px;margin:40px auto}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.link{color:#0F9D6E;cursor:pointer;text-decoration:underline;font-size:13px}
+.note{font-size:12px;color:#6B7280;background:#F7F8FA;border-radius:7px;padding:10px;margin-top:10px}
+.raw{margin-top:10px;font-size:12px;color:#0F7A57;border:1px solid #CDEBDF;background:#F3FBF8;border-radius:7px;padding:7px 10px}
+.raw summary{cursor:pointer;font-weight:600}
+.rawbody{white-space:pre-wrap;color:#374151;margin-top:6px;overflow-wrap:anywhere;font-size:12px}
+.warn{margin-top:10px;font-size:12px;color:#B91C1C;border:1px solid #FCA5A5;background:#FEF2F2;border-radius:7px;padding:7px 10px}
+.warn-y{color:#92400E;border-color:#F59E0B;background:#FFFBEB}
+.file{margin-top:4px}.fpick{position:relative;overflow:hidden;display:inline-block}
+.fpick input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.fname{font-size:12px;color:#6B7280;margin-left:8px;overflow-wrap:anywhere}
+.st-sheet{background:#FEF3C7;color:#92400E}
+.hide{display:none}
+.pfoot{max-width:860px;margin:8px auto 28px;padding:0 16px;display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:#6B7280}.pfoot a{color:#6B7280}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><span>SKET</span> BPポータル</div>
+  <div class="who" id="who"></div>
+</div></header>
+
+<div class="wrap">
+
+  <!-- ログイン -->
+  <div id="v-login" class="hide"><div class="center box">
+    <div class="ttl">ログイン</div>
+    <div class="desc">SKETからお送りしたメールのIDとパスワードでログインしてください。</div>
+    <div class="info hide" id="lg-info">こちらはBP様専用のページです。お手数ですが、もう一度ログインしてください。</div>
+    <form onsubmit="doLogin();return false;">
+    <label class="f">ログインID（メールアドレス）</label><input class="i" id="lg-id" autocomplete="username">
+    <label class="f">パスワード</label><input class="i" id="lg-pw" type="password" autocomplete="current-password">
+    <div class="err" id="lg-err"></div>
+    <button type="submit" class="btn btn-p" style="margin-top:14px;width:100%" id="lg-btn">ログイン</button>
+    <div style="font-size:11px;color:#6B7280;margin-top:8px">ログインすると、<a href="terms.html" target="_blank" rel="noopener" style="color:#6B7280">利用規約</a>と<a href="privacy.html" target="_blank" rel="noopener" style="color:#6B7280">プライバシーポリシー</a>に同意したものとみなします。</div>
+    </form>
+    <div style="margin-top:16px;font-size:13px">はじめての会社様は <span class="link" onclick="show('apply')">登録の申請はこちら</span></div>
+  </div></div>
+
+  <!-- パスワード変更 -->
+  <div id="v-pw" class="hide"><div class="center box">
+    <div class="ttl">パスワードの変更</div>
+    <div class="desc">はじめにパスワードを変更してください（8文字以上）。</div>
+    <form onsubmit="changePw();return false;">
+    <label class="f">今のパスワード（メールに記載の仮パスワード）</label><input class="i" id="pw-cur" type="password" autocomplete="current-password">
+    <label class="f">新しいパスワード</label><input class="i" id="pw-new" type="password" autocomplete="new-password">
+    <label class="f">新しいパスワード（確認）</label><input class="i" id="pw-new2" type="password" autocomplete="new-password">
+    <div class="err" id="pw-err"></div>
+    <button type="submit" class="btn btn-p" style="margin-top:14px;width:100%" id="pw-btn">変更する</button>
+    </form>
+  </div></div>
+
+  <!-- 新規登録の申請 -->
+  <div id="v-apply" class="hide"><div class="box" style="max-width:640px;margin:20px auto">
+    <div class="ttl">BPポータルの登録申請</div>
+    <div class="desc">SKETで内容を確認し、承認後にログインIDと仮パスワードをメールでお送りします。</div>
+    <div class="ok hide" id="ap-done" style="font-size:14px;padding:14px 0">申請を受け付けました。SKETで確認のうえ、ご登録のメールアドレスにご連絡します。<br>このページは閉じていただいて大丈夫です。</div>
+    <div id="ap-form">
+    <div class="row">
+      <div><label class="f">会社名<em>必須</em></label><input class="i" id="ap-company" placeholder="株式会社〇〇"></div>
+      <div><label class="f">法人番号</label><input class="i" id="ap-corpNo" placeholder="13桁"></div>
+    </div>
+    <label class="f">本社所在地<em>必須</em></label><input class="i" id="ap-address">
+    <label class="f">会社のWebサイト</label><input class="i" id="ap-web" placeholder="https://">
+    <div class="row">
+      <div><label class="f">ご担当者名<em>必須</em></label><input class="i" id="ap-contact"></div>
+      <div><label class="f">部署</label><input class="i" id="ap-dept"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">メールアドレス<em>必須</em></label><input class="i" id="ap-email" type="email" placeholder="ログインIDになります"></div>
+      <div><label class="f">電話番号<em>必須</em></label><input class="i" id="ap-tel" type="tel"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">お取引の形<em>必須</em></label>
+        <select class="i" id="ap-tradeType"><option value="">選んでください</option><option>案件を出す</option><option>要員を出す</option><option>両方</option></select></div>
+    </div>
+    <div class="row">
+      <div><label class="f">得意な技術領域</label><input class="i" id="ap-skills" placeholder="例：Java、AWS、PMO"></div>
+      <div><label class="f">自社の要員の規模</label>
+        <select class="i" id="ap-size"><option value="">選んでください</option><option>〜10名</option><option>〜50名</option><option>50名超</option></select></div>
+    </div>
+    <div class="hp" aria-hidden="true"><label>この欄は空のままにしてください<input id="ap-hp" tabindex="-1" autocomplete="off"></label></div>
+    <label class="chk"><input type="checkbox" id="ap-agree"><span><a href="terms.html" target="_blank" rel="noopener">利用規約</a>と<a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a>に同意します</span></label>
+    <div class="err" id="ap-err"></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+      <button class="btn btn-p" id="ap-btn" onclick="doApply()">申請する</button>
+      <button class="btn btn-l" onclick="show('login')">ログイン画面へ戻る</button>
+    </div>
+  </div></div>
+
+  <!-- メイン -->
+  <div id="v-main" class="hide">
+    <div class="tabs">
+      <button class="tab on" data-t="add" onclick="tab(this)">案件・要員を追加</button>
+      <button class="tab" data-t="my" onclick="tab(this)">自社の一覧</button>
+    </div>
+
+    <div id="t-add">
+      <div class="box">
+        <div class="ttl">テキストから追加</div>
+        <div class="desc">メールやチャットの案件・要員の文をそのまま貼り付けてください。AIが項目に分けます。登録の前に内容を確認できます。</div>
+        <textarea class="i" id="paste" placeholder="ここに貼り付け"></textarea>
+        <div class="err" id="parse-err"></div><div style="font-size:12px;color:#6B7280;margin-top:6px" id="parse-info"></div>
+        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-p" id="parse-btn" onclick="doParse()">AIで項目に分ける</button>
+          <span style="font-size:12px;color:#6B7280">または</span>
+          <button class="btn btn-l" onclick="addCard('project')">＋ 案件をフォームで入力</button>
+          <button class="btn btn-l" onclick="addCard('staff')">＋ 要員をフォームで入力</button>
+        </div>
+      </div>
+      <div id="cards"></div>
+      <div id="submit-box" class="box hide">
+        <div class="err" id="add-err"></div><div class="ok" id="add-ok"></div>
+        <button class="btn btn-p" id="add-btn" onclick="doAdd()">内容を確認したので登録する</button>
+        <div class="note">登録した案件・要員は、SKETの担当者が確認し、合う候補があればご連絡します。会社名は自動で入ります。一度に登録できるのは10件までです。</div>
+      </div>
+    </div>
+
+    <div id="t-my" class="hide">
+      <div class="box"><div class="ttl">案件</div><div class="list" id="my-p"></div></div>
+      <div class="box"><div class="ttl">要員</div><div class="list" id="my-s"></div></div>
+    </div>
+  </div>
+
+</div>
+
+<footer class="pfoot"><a href="terms.html" target="_blank" rel="noopener">利用規約</a><a href="privacy.html" target="_blank" rel="noopener">プライバシーポリシー</a><span>© 株式会社SKET</span></footer>
+
+<script>
+var GAS_URL = 'https://script.google.com/macros/s/AKfycbyHuGA6rvREnutR_yWM1zbkRpR1r2FyrNb3iCL9aWwiveInIfiQl2XH_bf658szKpfB/exec';
+var TOKEN_KEY = 'sket_bp_token';
+var ME = null, CARDS = [], SEQ = 0;
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+function setToken(t) { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+
+function api(body) {
+  body.token = getToken();
+  return fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); }).then(afterApi);
+}
+function apiGet(type) {
+  return fetch(GAS_URL + '?type=' + type + '&token=' + encodeURIComponent(getToken()))
+    .then(function (r) { return r.json(); }).then(afterApi);
+}
+// 通信の失敗（英語の「Failed to fetch」など）は日本語の案内にする。サーバーからの日本語の文はそのまま出す
+function errMsg(e) {
+  var m = String((e && e.message) || '');
+  if (!m || /fetch|network|json|unexpected|load failed|typeerror/i.test(m)) return '通信に失敗しました。時間をおいて、もう一度お試しください';
+  return m;
+}
+// ログアウト・ログインのたびに、前の人の入力や表示を消す（同じパソコンを別の会社の方が使っても見えないように）
+function clearWork() {
+  CARDS = []; SEQ = 0; FILES = {};
+  $('cards').innerHTML = ''; $('submit-box').classList.add('hide');
+  ['paste', 'pw-cur', 'pw-new', 'pw-new2'].forEach(function (k) { $(k).value = ''; });
+  ['parse-err', 'parse-info', 'add-err', 'add-ok', 'pw-err'].forEach(function (k) { $(k).textContent = ''; });
+  $('my-p').innerHTML = ''; $('my-s').innerHTML = '';
+  tab(document.querySelector('.tab[data-t=add]'));
+}
+function afterApi(d) {
+  if (d && d.authError) { setToken(''); ME = null; show('login'); throw new Error('ログインが必要です'); }
+  if (d && d.mustChangePw) { show('pw'); throw new Error(d.error); }
+  return d;
+}
+
+function show(v) {
+  ['login', 'pw', 'apply', 'main'].forEach(function (x) { $('v-' + x).classList.toggle('hide', x !== v); });
+  $('who').innerHTML = (ME && v === 'main')
+    ? esc(ME.name) + ' 様 <button class="btn btn-x" onclick="doLogout()">ログアウト</button>' : '';
+}
+function tab(el) {
+  var ts = document.querySelectorAll('.tab');
+  for (var i = 0; i < ts.length; i++) ts[i].classList.toggle('on', ts[i] === el);
+  $('t-add').classList.toggle('hide', el.dataset.t !== 'add');
+  $('t-my').classList.toggle('hide', el.dataset.t !== 'my');
+  if (el.dataset.t === 'my') loadMy();
+}
+
+// ---------- ログイン ----------
+function enter(auth) {
+  if (!ME || ME.id !== auth.id) clearWork();   // 別の人に替わったら前の表示を消す
+  ME = auth;
+  $('lg-info').classList.add('hide');
+  if (ME.role !== 'bp') { setToken(''); ME = null; $('lg-err').textContent = 'このページはBP様専用です。SKETの方は社内のツールからログインしてください。'; show('login'); return; }
+  if (ME.mustChangePw) { show('pw'); return; }
+  show('main');
+}
+function doLogin() {
+  var id = $('lg-id').value.trim(), pw = $('lg-pw').value;
+  if (!id || !pw) { $('lg-err').textContent = 'IDとパスワードを入力してください'; return; }
+  $('lg-btn').disabled = true; $('lg-err').textContent = '';
+  fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ type: 'login', id: id, password: pw }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      $('lg-btn').disabled = false;
+      if (!d.success || !d.auth) { $('lg-err').textContent = d.error || 'ログインに失敗しました'; return; }
+      setToken(d.auth.token); $('lg-pw').value = '';
+      enter(d.auth);
+      if (d.auth.mustChangePw) $('pw-cur').value = pw;   // enter で前の入力を消した後に入れる
+    })
+    .catch(function () { $('lg-btn').disabled = false; $('lg-err').textContent = '通信に失敗しました。時間をおいてお試しください'; });
+}
+function changePw() {
+  var cur = $('pw-cur').value, n1 = $('pw-new').value, n2 = $('pw-new2').value;
+  $('pw-err').textContent = '';
+  if (n1.length < 8) { $('pw-err').textContent = '新しいパスワードは8文字以上にしてください'; return; }
+  if (n1 !== n2) { $('pw-err').textContent = '確認用のパスワードが一致しません'; return; }
+  api({ type: 'bp_change_pw', current: cur, next: n1 }).then(function (d) {
+    if (!d.success) { $('pw-err').textContent = d.error || '変更できませんでした'; return; }
+    setToken(d.auth.token); $('pw-cur').value = $('pw-new').value = $('pw-new2').value = '';
+    enter(d.auth);
+  }).catch(function (e) { $('pw-err').textContent = errMsg(e); });
+}
+function doLogout() {
+  api({ type: 'logout' }).catch(function () {});
+  setToken(''); ME = null; clearWork(); $('lg-id').value = ''; $('lg-pw').value = ''; $('lg-err').textContent = ''; show('login');
+}
+
+// ---------- 新規登録の申請 ----------
+function doApply() {
+  var f = {};
+  ['company', 'corpNo', 'address', 'web', 'contact', 'dept', 'email', 'tel', 'tradeType', 'skills', 'size', 'hp']
+    .forEach(function (k) { f[k] = $('ap-' + k).value.trim(); });
+  f.agree = $('ap-agree').checked;
+  if ($('ap-btn').disabled) return;   // 送信中・送信済みは受け付けない
+  $('ap-err').textContent = '';
+  if (!f.company || !f.address || !f.contact || !f.email || !f.tel || !f.tradeType) { $('ap-err').textContent = '必須の項目を入力してください'; return; }
+  if (!f.agree) { $('ap-err').textContent = '利用規約とプライバシーポリシーへの同意が必要です'; return; }
+  f.type = 'bp_apply';
+  $('ap-btn').disabled = true;
+  fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(f) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d.success) { $('ap-btn').disabled = false; $('ap-err').textContent = d.error || '申請できませんでした'; return; }
+      // 完了したらフォームを隠し、もう一度は送れないようにする
+      $('ap-form').classList.add('hide'); $('ap-done').classList.remove('hide');
+      $('ap-btn').classList.add('hide');
+    })
+    .catch(function () { $('ap-btn').disabled = false; $('ap-err').textContent = '通信に失敗しました'; });
+}
+
+// ---------- 追加 ----------
+function doParse() {
+  var t = $('paste').value.trim();
+  $('parse-err').textContent = '';
+  if (!t) { $('parse-err').textContent = 'テキストを貼り付けてください'; return; }
+  $('parse-btn').disabled = true; $('parse-btn').textContent = 'AIが解析中...';
+  api({ type: 'bp_parse', text: t }).then(function (d) {
+    $('parse-btn').disabled = false; $('parse-btn').textContent = 'AIで項目に分ける';
+    if (!d.success) { $('parse-err').textContent = d.error || '解析できませんでした'; return; }
+    splitRawText_(t, d.projects || [], d.staff || []);   // 貼った原文を1件ずつに切り分ける（そのまま保存するため）
+    maskItems_(d.mask, (d.projects || []).concat(d.staff || []));   // 切り分けた後に、氏名・会社名を伏せる
+    (d.projects || []).forEach(function (p) { addCard('project', p); });
+    (d.staff || []).forEach(function (s) { addCard('staff', s); });
+    if (!(d.projects || []).length && !(d.staff || []).length) $('parse-err').textContent = '案件・要員の情報が見つかりませんでした。フォームで入力してください';
+    else { $('paste').value = ''; if (typeof d.left === 'number') $('parse-info').textContent = '本日のAI解析の残り：' + d.left + '回'; }
+  }).catch(function (e) { $('parse-btn').disabled = false; $('parse-btn').textContent = 'AIで項目に分ける'; $('parse-err').textContent = errMsg(e); });
+}
+
+function addCard(kind, v) {
+  v = v || {};
+  var c = { id: ++SEQ, kind: kind };
+  if (kind === 'project') {
+    c.name = v.name || ''; c.skills = (v.skills || []).join('、'); c.skills_pref = (v.skills_pref || []).join('、');
+    c.unit = v.unit || ''; c.start = v.start || ''; c.remote = v.remote || ''; c.location = v.location || '';
+    c.flow = FLOWS.indexOf(v.flow) >= 0 ? v.flow : '';
+  } else {
+    c.initial = v.initial || ''; c.age = v.age || ''; c.skills = (v.skills || []).join('、'); c.unit_min = v.unit_min || '';
+    c.remote = v.remote === true; c.start = v.start || ''; c.location = v.location || '';
+  }
+  // 原文が切り分けられた件は、原文をそのまま保存する（条件・経歴の欄は「補足」になる）
+  c.raw = v.raw || ''; c.rawMode = v.rawMode || ''; c.masked = v.masked || 0; c.single = !!v.single; c.maskDone = !!v.maskDone; c.rescued = !!v.rescued;
+  c.aiNote = kind === 'project' ? (v.conditions || '') : (v.career || '');
+  c.note = c.raw ? '' : c.aiNote;
+  CARDS.push(c);
+  renderCards();
+}
+function rmCard(id) { CARDS = CARDS.filter(function (c) { return c.id !== id; }); delete FILES[id]; renderCards(); }
+function setF(id, k, el) {
+  var c = CARDS.filter(function (x) { return x.id === id; })[0];
+  if (c) c[k] = (el.type === 'checkbox') ? el.checked : el.value;
+}
+function inp(c, k, label, req, ph) {
+  return '<label class="f">' + label + (req ? '<em>必須</em>' : '') + '</label>'
+    + '<input class="i" value="' + esc(c[k]) + '" placeholder="' + esc(ph || '') + '" oninput="setF(' + c.id + ',\'' + k + '\',this)">';
+}
+function renderCards() {
+  $('cards').innerHTML = CARDS.map(function (c) {
+    var h = '<div class="card ' + c.kind + '"><div class="hd"><span class="kind">' + (c.kind === 'project' ? '案件' : '要員') + '</span>'
+      + '<button class="btn btn-x" onclick="rmCard(' + c.id + ')">✕ 取り消す</button></div>';
+    if (c.kind === 'project') {
+      h += inp(c, 'name', '案件名', true)
+        + '<div class="row"><div>' + inp(c, 'skills', '必須スキル（中核のものを6個まで、読点区切り）', false, 'Java、Spring Boot、AWS') + '</div>'
+        + '<div>' + inp(c, 'skills_pref', '尚可スキル', false) + '</div></div>'
+        + '<div class="row"><div>' + inp(c, 'unit', '単価', false, '例：80万円') + '</div><div>' + inp(c, 'start', '開始時期', false, '例：11月〜') + '</div></div>'
+        + '<div class="row"><div><label class="f">働き方</label><select class="i" onchange="setF(' + c.id + ',\'remote\',this)">'
+        + ['', 'リモート', 'ハイブリッド', '常駐'].map(function (o) { return '<option' + (o === c.remote ? ' selected' : '') + ' value="' + o + '">' + (o || '選んでください') + '</option>'; }).join('')
+        + '</select></div><div>' + inp(c, 'location', '勤務地（都道府県）', false, '例：東京都') + '</div></div>'
+        + '<label class="f">商流</label><select class="i" onchange="setF(' + c.id + ',\'flow\',this)">'
+        + [''].concat(FLOWS).map(function (o) { return '<option' + (o === c.flow ? ' selected' : '') + ' value="' + o + '">' + (o || '選んでください（任意）') + '</option>'; }).join('')
+        + '</select>'
+        + noteBox(c, '必須条件・歓迎条件・業務内容');
+    } else {
+      h += '<div class="row"><div>' + inp(c, 'initial', 'イニシャル', false, '例：T.K') + '</div><div>' + inp(c, 'age', '年齢', false, '例：30') + '</div></div>'
+        + inp(c, 'unit_min', '希望単価（万円・数字）', true, '例：65')
+        + inp(c, 'skills', 'スキル（読点区切り）', false, 'Java、React')
+        + '<div class="row"><div>' + inp(c, 'start', '稼働開始', false, '例：即日、11月〜') + '</div><div>' + inp(c, 'location', '居住地（都道府県）', false, '例：大阪府') + '</div></div>'
+        + '<label class="chk"><input type="checkbox"' + (c.remote ? ' checked' : '') + ' onchange="setF(' + c.id + ',\'remote\',this)">リモートを希望している</label>'
+        + noteBox(c, '経歴・実績')
+        + '<div class="file"><label class="f">スキルシート（任意・PDF / Excel / Word・5MBまで）</label>'
+        + '<label class="btn btn-l btn-s fpick">📎 ファイルを選ぶ<input type="file" accept=".pdf,.xlsx,.xls,.docx,.doc" onchange="pickFile(' + c.id + ',this)"></label>'
+        + '<span class="fname" id="fn-' + c.id + '">' + (FILES[c.id] ? esc(FILES[c.id].name) + ' <button class="btn btn-x" onclick="clearFile(' + c.id + ')">外す</button>' : '未選択') + '</span>'
+        + '<div class="err" id="fe-' + c.id + '"></div></div>';
+    }
+    return h + '</div>';
+  }).join('');
+  $('submit-box').classList.toggle('hide', !CARDS.length);
+  $('add-err').textContent = ''; $('add-ok').textContent = '';
+}
+// ---------- 原文の切り分け（社内の「情報追加」と同じ仕組み） ----------
+//   ・AIが返した各件の書き出し(head)を原文の中から探して、書き終わり(tail)までをその件の原文にする
+//   ・書き出しが見つからない・順番が合わない・書き終わり(tail)が合わない件は、他の件の文章が混ざるのを防ぐため原文を保存しない
+var FLOWS = ['エンド直', '元請', '2次以降'];
+var RAW_TAIL_SLACK = 80, RAW_REST_LIMIT = 400;
+function tailSlack(seg) { return Math.min(RAW_TAIL_SLACK, Math.max(20, Math.floor(seg.length * 0.1))); }
+// ★2026/10/24 1件だけで書き出しが見つからないときの救済。次のときだけ、本文の先頭から書き終わりまでを原文にする
+//   ・書き終わりが本文の中に1か所だけある ・その手前に件の見出し（■案件1、【要員①】、案件A、No.1、1件目、1.【 など）が2つ以上ない
+//   ・単価・勤務地などの項目名が2種類以上、2回以上ずつ出ていない（見落とした件が無さそう）
+//   ・救済した原文には必ず「他の件が混ざっていないか確認」の注意を出す（判定が外れても人が気づけるように）
+//   ・書き終わりの後ろが署名程度 ・長さが1500字まで
+var ITEM_HEAD_RE = /(^|\n)[ \t　]*[■□◆◇●○★☆▼▽▲△▶►＜<《【\[\(（\-－ー―=＝*＊#＃・]*[ \t　]*(?:(?:案件|要員|人材|エンジニア)(?:情報)?[ \t　]*(?:No\.?|Ｎｏ．?|NO\.?)?[ \t　]*(?:[0-9０-９①-⑳]+|[A-ZＡ-Ｚ](?![A-Za-zＡ-Ｚａ-ｚ]))|(?:No\.?|Ｎｏ．?|NO\.?)[ \t　]*[0-9０-９]+|[0-9０-９]+[ \t　]*件目|[0-9０-９]+[\.．、)）][ \t　]*(?:【|■|案件|要員))/g;
+var ITEM_LABEL_RE = /(^|\n)[^\n\p{L}\p{N}]{0,4}(必須スキル|尚可スキル|単価|金額|報酬|案件名|稼働開始|稼働時期|開始時期|勤務地|勤務場所|作業場所|最寄り?駅?|面談|精算|年齢|必須|尚可|期間|場所|開始)(?=[:：】\]］\s｜|＝=／/→＞>（(])/gu;
+// 項目名（単価・勤務地など、1件に1回ずつ出るもの）のうち、2つ以上が2回以上出ていれば、複数の件が入っている
+function looksMulti_(t, re) {
+  // 項目名（単価・勤務地など、1件に1回ずつ出るもの）のうち、2種類以上が2回以上ずつ出ていれば、複数の件が入っている
+  //   行の頭にある項目名だけを数える（「契約期間」「面談場所」のような別の項目は数えない）。必須スキル・尚可スキルは必須・尚可として数える
+  var cnt = {}, m;
+  re.lastIndex = 0;
+  while ((m = re.exec(String(t))) !== null) { var k = m[2].replace(/スキル$/, '').replace(/^最寄.*/, '最寄'); cnt[k] = (cnt[k] || 0) + 1; }
+  return Object.keys(cnt).filter(function (k) { return cnt[k] >= 2; }).length >= 2;
+}
+function rescueOne(text, it) {
+  var t1 = String(it.tail || '').trim();
+  if (t1.length < 4) return false;
+  var p1 = text.indexOf(t1);
+  if (p1 < 0 || text.indexOf(t1, p1 + 1) >= 0) return false;
+  var end = p1 + t1.length;
+  if (end > 1500 || restLen(text.slice(end)) > RAW_REST_LIMIT) return false;
+  if ((text.slice(0, p1).match(ITEM_HEAD_RE) || []).length >= 2) return false;
+  if (looksMulti_(text.slice(0, end), ITEM_LABEL_RE)) return false;   // ★v3.8.9
+  it.raw = text.slice(0, end).trim(); it.rawMode = 'all'; it.rescued = true;
+  return true;
+}
+// 書き終わりの後ろの余白の文字数。空行と、記号だけの行（━━━ ＝＝＝ ■ など区切り線）は数えない
+function restLen(t) { return String(t || '').split('\n').filter(function (l) { return !/^[\s\p{P}\p{S}ー]*$/u.test(l); }).join('\n').trim().length; }
+function splitRawText_(text, projects, staff) {
+  var items = projects.concat(staff);
+  items.forEach(function (it) { it.raw = ''; it.rawMode = ''; it.single = items.length === 1; });
+  if (!items.length) return;
+  var setAll = function (mode) { items.forEach(function (it) { it.raw = ''; it.rawMode = mode; delete it._at; }); };
+  var heads = items.map(function (it) { return String(it.head || '').trim(); });
+  for (var i = 0; i < items.length; i++) {
+    var h = heads[i];
+    // ★2026/10/24：書き出しが見つからなければ原文は保存しない（AIが件を見落とすと、複数件の全文が1件に入るため）
+    //   ただし1件だけで、書き終わりが本文の終わり近くで見つかるときは、書き終わりまでを原文にする（書き出しの小さな言い換えへの対応）
+    var at = h.length >= 4 ? text.indexOf(h) : -1;
+    if (at < 0 || text.indexOf(h, at + 1) >= 0 || heads.indexOf(h) !== i) {
+      if (items.length === 1 && rescueOne(text, items[0])) return;
+      setAll('whole'); return;
+    }
+    items[i]._at = at;
+  }
+  var ordered = function (list) { for (var k = 1; k < list.length; k++) if (list[k]._at <= list[k - 1]._at) return false; return true; };
+  if (!ordered(projects) || !ordered(staff)) { setAll('whole'); return; }
+  var pos = items.slice().sort(function (a, b) { return a._at - b._at; });
+  var bad = {};
+  for (var j = 0; j < pos.length; j++) {
+    var isLast = j === pos.length - 1;
+    var seg = text.slice(pos[j]._at, isLast ? text.length : pos[j + 1]._at).trim();
+    pos[j].raw = seg; pos[j].rawMode = 'split';
+    var t = String(pos[j].tail || '').trim(), ok = false;
+    if (t.length >= 4) {
+      var tp = seg.lastIndexOf(t);
+      // ★2026/10/24：書き終わりの後ろの余白は、件の長さの1割（20〜80文字）まで。見落とされた短い件が前の件に入るのを防ぐ
+      //   余白（次の件の見出しなど）は保存しない
+      if (tp >= 0 && !isLast) { ok = restLen(seg.slice(tp + t.length)) <= tailSlack(seg); pos[j].raw = seg.slice(0, tp + t.length); }
+      if (tp >= 0 && isLast) { pos[j].raw = seg.slice(0, tp + t.length); ok = restLen(seg.slice(tp + t.length)) <= RAW_REST_LIMIT; }
+    }
+    if (!ok) { bad[j - 1] = bad[j] = bad[j + 1] = true; }
+  }
+  pos.forEach(function (it, k) { if (bad[k]) { it.raw = ''; it.rawMode = 'suspect'; } });
+  items.forEach(function (it) { delete it._at; });
+}
+// ★v3.8.9 氏名・会社名を伏せる（画面とサーバーで同じ処理）
+//   ・AIが見つけた表記を、そのままの形と、全角半角をそろえた形の両方で探す（半角カナ・㈱なども漏らさない）
+//   ・空白の違いと、改行1つまでの違いを許す。英字は大文字小文字を区別しない
+//   ・英数字だけの語は単語の切れ目でだけ置き換え、3文字未満は使わない。数字を含む語、技術名・一般語は使わない
+//   ・氏名は「勤務地：」「最寄駅：」の直後と、直後が町・市・駅などの地名は置き換えない
+//   ・全部の語を1つの正規表現にまとめて1回で置き換える（置き換えた後のイニシャルを、別の語がもう一度置き換えないように）
+var MASK_SKIP_WORDS = ['aws', 'azure', 'gcp', 'google', 'oracle', 'salesforce', 'sap', 'microsoft', 'amazon', 'apple', 'meta', 'ibm',
+  'java', 'python', 'react', 'next', 'cloud', 'linux', 'windows', 'office', 'sql', 'data', 'system', 'systems', 'tech', 'solution', 'solutions',
+  'システム', 'ソリューション', 'ソリューションズ', 'テクノロジー', 'テクノロジーズ', 'ソフトウェア', 'サービス', 'データ', 'ネットワーク',
+  'インフラ', 'エンジニアリング', 'コンサルティング', 'デジタル', 'クラウド', 'ソフト', 'テック', 'ラボ', 'グループ', 'ホールディングス'];
+function maskSkip_(w) {
+  var core = String(w).normalize('NFKC').toLowerCase().replace(/株式会社|有限会社|合同会社|\(株\)|\(有\)|[\s　]+/g, '');
+  return !core || MASK_SKIP_WORDS.indexOf(core) >= 0;
+}
+function maskBuild_(mask) {
+  var reps = [];
+  ((mask && mask.names) || []).forEach(function (x) { if (x && typeof x.text === 'string') reps.push([x.text, x.initial || '〇〇', 'name']); });
+  ((mask && mask.companies) || []).forEach(function (x) { if (typeof x === 'string') reps.push([x, '［企業名］', 'company']); });
+  var esc = function (c) { return c.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&'); };
+  var GAP = '[ \\t　]*(?:\\n[ \\t　]*)?';   // 文字の間に許す空白（改行は1つまで）
+  var seen = {}, cands = [];
+  reps.forEach(function (r) {
+    if (maskSkip_(r[0])) return;
+    [String(r[0]), String(r[0]).normalize('NFKC')].forEach(function (w) {
+      w = w.replace(/[\s　]+/g, '');
+      var key = w.toLowerCase();
+      if (w.length < 2 || /[0-9０-９]/.test(w) || seen[key]) return;
+      if (/^[\x21-\x7e]+$/.test(w) && w.replace(/[^A-Za-z0-9]/g, '').length < 3) return;
+      seen[key] = true; cands.push([w, r[1], r[2]]);
+    });
+  });
+  cands.sort(function (a, b) { return b[0].length - a[0].length; });
+  var parts = [], outs = [];
+  cands.forEach(function (r) {
+    var src = Array.from(r[0]).map(function (ch) {
+      var code = ch.charCodeAt(0);
+      return (code >= 0x21 && code <= 0x7e) ? '(?:' + esc(ch) + '|' + esc(String.fromCharCode(code + 0xFEE0)) + ')' : esc(ch);
+    }).join(GAP);
+    if (/^[\x21-\x7e]+$/.test(r[0])) src = '(?<![A-Za-z0-9Ａ-Ｚａ-ｚ０-９])' + src + '(?![A-Za-z0-9Ａ-Ｚａ-ｚ０-９])';
+    else if (r[2] === 'name') src = '(?<!(?:勤務地|最寄り?駅?)[:：\\s]{0,2})' + src + '(?![町市区村郡県府都駅線通丁])';   // 氏名：「勤務地：」「最寄駅：」の直後と、直後が町・市・駅などの地名は伏せない
+    else src = src + '(?![町市区村郡県府都駅線通丁])';   // 会社名：手前の語では止めない
+    parts.push('(' + src + ')'); outs.push(r[1]);
+  });
+  if (!parts.length) return null;
+  try { return { re: new RegExp(parts.join('|'), 'gi'), outs: outs }; }
+  catch (e) {
+    // 古いブラウザ（後読みが使えない）では、地名・単語の切れ目の確認を省いた形で伏せる
+    try { return { re: new RegExp(parts.map(function (p) { return p.replace(/\(\?<!(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, ''); }).join('|'), 'gi'), outs: outs }; }
+    catch (e2) { return null; }
+  }
+}
+function maskApply_(t, m) {
+  if (!m || !t) return { t: t, n: 0 };
+  var n = 0;
+  var out = String(t).replace(m.re, function () {
+    for (var i = 1; i <= m.outs.length; i++) if (arguments[i] !== undefined) { n++; return m.outs[i - 1]; }
+    return arguments[0];
+  });
+  return { t: out, n: n };
+}
+// 原文・条件・経歴・案件名を伏せる（原文は切り分けた後に行う。切り分けはAIが書き写した書き出し・書き終わりを元の文字のまま探すため）
+function maskItems_(mask, items) {
+  var m = maskBuild_(mask);
+  items.forEach(function (it) {
+    var r = maskApply_(it.raw, m); it.raw = r.t; it.masked = r.n; it.maskDone = !!m;   // 伏せる語が無い・作れないときは、サーバーで伏せる機会を残す
+    ['conditions', 'career', 'name'].forEach(function (k) { if (typeof it[k] === 'string') it[k] = maskApply_(it[k], m).t; });
+  });
+}
+// 条件・経歴の欄。原文があれば原文を見せ、欄は「補足」にする
+function noteBox(c, label) {
+  var h = '';
+  if (c.raw) {
+    if (c.rescued) h += '<div class="warn warn-y">AIがこの件の書き出しを特定できなかったため、貼り付けた文章の先頭からこの件の終わりまでを原文に入れています。<strong>他の件の内容が混ざっていないか確認し、混ざっていれば下の原文の欄から消してください。</strong></div>';
+    h += '<details class="raw"' + (c.rescued ? ' open' : '') + '><summary>✓ 貼り付けた原文を保存します（氏名・会社名は伏せます' + (c.masked ? '：' + c.masked + '箇所' : '') + '）・確認する</summary>'
+      + '<div class="note" style="margin-top:6px">伏せきれていない氏名・会社名があれば、ここで直してください。</div>'
+      + '<textarea class="i rawbody" style="min-height:160px" maxlength="20000" oninput="setF(' + c.id + ',\'raw\',this)">' + esc(c.raw) + '</textarea></details>'
+      + '<label class="f">補足（任意）</label>';
+  } else {
+    if (c.rawMode === 'suspect' || c.rawMode === 'whole')
+      h += '<div class="warn">' + (c.single
+        ? '原文の区切りを特定できなかったため、この件はAIがまとめた内容を保存します。必要なことは下の欄に追記してください。'
+        : '原文を1件ずつに切り分けられなかったため、この件はAIがまとめた内容を保存します。原文を残したい場合は、この件だけを貼り付け直してください。') + '</div>';
+    h += '<label class="f">' + label + '</label>';
+  }
+  return h + '<textarea class="i" style="min-height:' + (c.raw ? 60 : 90) + 'px" oninput="setF(' + c.id + ',\'note\',this)">' + esc(c.note) + '</textarea>';
+}
+
+// ---------- スキルシート ----------
+var FILES = {};   // カードのID → 選んだファイル（画面を描き直しても消えないよう、カードとは別に持つ）
+var FILE_EXT = ['pdf', 'xlsx', 'xls', 'docx', 'doc'];
+function checkFile(f) {
+  if (!f) return 'ファイルを選んでください';
+  var ext = (String(f.name).match(/\.([A-Za-z0-9]+)$/) || [, ''])[1].toLowerCase();
+  if (FILE_EXT.indexOf(ext) < 0) return 'PDF・Excel・Word のファイルだけ添付できます';
+  if (f.size > 5 * 1024 * 1024) return 'ファイルは5MBまでです（' + Math.round(f.size / 1024 / 1024 * 10) / 10 + 'MB）';
+  if (!f.size) return 'ファイルが空です';
+  return '';
+}
+function pickFile(id, el) {
+  var f = el.files && el.files[0], bad = checkFile(f);
+  if (bad) { $('fe-' + id).textContent = bad; el.value = ''; return; }
+  FILES[id] = f; $('fe-' + id).textContent = '';
+  $('fn-' + id).innerHTML = esc(f.name) + ' <button class="btn btn-x" onclick="clearFile(' + id + ')">外す</button>';
+}
+function clearFile(id) { delete FILES[id]; $('fn-' + id).textContent = '未選択'; }
+function readB64(f) {
+  return new Promise(function (res, rej) {
+    var r = new FileReader();
+    r.onload = function () { res(String(r.result).split(',')[1] || ''); };
+    r.onerror = function () { rej(new Error('ファイルを読み込めませんでした')); };
+    r.readAsDataURL(f);
+  });
+}
+function uploadOne(sid, f) {
+  return readB64(f).then(function (b64) { return api({ type: 'bp_upload', sid: sid, filename: f.name, data: b64 }); });
+}
+// 登録した要員のスキルシートを1件ずつ送る。失敗したものはエラーの一覧に返す
+function uploadAll(ups) {
+  var errs = [], k = 0;
+  function next() {
+    if (k >= ups.length) return Promise.resolve(errs);
+    var u = ups[k++];
+    $('add-btn').textContent = 'スキルシートを送っています（' + k + '/' + ups.length + '）...';
+    return uploadOne(u.sid, u.file).then(function (d) {
+      if (!d.success) errs.push(u.no + '件目のスキルシート：' + (d.error || '添付できませんでした'));
+    }, function (e) { errs.push(u.no + '件目のスキルシート：' + errMsg(e)); }).then(next);
+  }
+  return next().then(function (e) { $('add-btn').textContent = '内容を確認したので登録する'; return e; });
+}
+// 原文を空にされたときは、AIがまとめた条件・経歴を代わりに保存する（元内容が空にならないように）
+function noteOf(c) { return String(c.note || '').trim() ? c.note : (String(c.raw || '').trim() ? '' : (c.aiNote || '')); }
+function splitList(s) { return String(s || '').split(/[,、，\n]/).map(function (x) { return x.trim(); }).filter(Boolean); }
+function doAdd() {
+  var errs = [];
+  var items = CARDS.map(function (c, i) {
+    if (c.kind === 'project') {
+      if (!String(c.name).trim()) errs.push((i + 1) + '件目：案件名を入力してください');
+      return { kind: 'project', name: c.name, skills: splitList(c.skills), skills_pref: splitList(c.skills_pref), unit: c.unit,
+               start: c.start, remote: c.remote, location: c.location, flow: c.flow, raw: c.raw, conditions: noteOf(c), masked: !!c.maskDone };
+    }
+    if (!(Number(c.unit_min) >= 10)) errs.push((i + 1) + '件目：希望単価（万円）を数字で入力してください');
+    return { kind: 'staff', initial: c.initial, age: Number(c.age) || null, skills: splitList(c.skills), unit_min: Number(c.unit_min), remote: !!c.remote,
+             start: c.start, location: c.location, raw: c.raw, career: noteOf(c), masked: !!c.maskDone };
+  });
+  if (errs.length) { $('add-err').textContent = errs.join('\n'); return; }
+  $('add-btn').disabled = true; $('add-err').textContent = '';
+  var sent = CARDS.slice();   // 登録後にスキルシートを送るため、どのカードが何件目かを覚えておく
+  api({ type: 'bp_add', items: items }).then(function (d) {
+    var a = d.added || {};
+    var ups = [];
+    sent.forEach(function (c, i) { if (c.kind === 'staff' && FILES[c.id] && d.staffIds && d.staffIds[i]) ups.push({ sid: d.staffIds[i], file: FILES[c.id], no: i + 1 }); });
+    return uploadAll(ups).then(function (upErr) { return { d: d, a: a, upErr: upErr, nUp: ups.length }; });
+  }).then(function (r) {
+    var d = r.d, a = r.a;
+    $('add-btn').disabled = false;
+    if (r.upErr.length) d.errors = (d.errors || []).concat(r.upErr);
+    var msg = '登録しました：案件 ' + (a.projects || 0) + '件・要員 ' + (a.staff || 0) + '名'
+      + (a.duplicates ? '（同じ案件の再登録 ' + a.duplicates + '件は、登録日を更新しました）' : '')
+      + (r.nUp ? '／スキルシート ' + (r.nUp - r.upErr.length) + '件' : '');
+    if (d.errors && d.errors.length) { $('add-err').textContent = '登録できなかったもの：\n' + d.errors.join('\n'); }
+    if ((a.projects || 0) + (a.staff || 0) + (a.duplicates || 0) > 0) {
+      var errText = $('add-err').textContent;
+      CARDS = []; FILES = {}; renderCards(); $('add-ok').textContent = msg; $('add-err').textContent = errText; $('submit-box').classList.remove('hide');
+    }
+  }).catch(function (e) { $('add-btn').disabled = false; $('add-err').textContent = errMsg(e); });
+}
+
+// ---------- 自社の一覧 ----------
+var ST_LABEL = { active: '募集中', proposing: '提案中', closed: '終了' };
+// 空の値は区切りの記号ごと出さない
+function joinParts(arr, sep) { return arr.filter(function (x) { return String(x == null ? '' : x).trim(); }).map(esc).join(sep); }
+function myFail(msg) {
+  var h = '<div class="err">' + esc(msg) + '</div><button class="btn btn-l btn-s" style="margin-top:8px" onclick="loadMy()">再読み込み</button>';
+  $('my-p').innerHTML = h; $('my-s').innerHTML = '<div class="meta">案件の欄の「再読み込み」を押してください</div>';
+}
+function loadMy() {
+  $('my-p').innerHTML = $('my-s').innerHTML = '<div class="meta">読み込み中...</div>';
+  apiGet('bp_my').then(function (d) {
+    if (!d.success) { myFail(d.error || '読み込めませんでした'); return; }
+    $('my-p').innerHTML = d.projects.length ? d.projects.map(function (p) {
+      return '<div class="it"><div><div class="nm">' + esc(p.name) + '</div><div class="meta">' + joinParts([p.date, p.unit, (p.skills || []).join('、')], ' ／ ') + '</div></div>'
+        + '<div class="act"><span class="st st-' + esc(p.status) + '">' + esc(ST_LABEL[p.status] || p.status) + '</span>'
+        + (p.status !== 'closed' ? '<button class="btn btn-l btn-s" onclick="closeItem(\'project\',' + Number(p.id) + ')">終了にする</button>' : '') + '</div></div>';
+    }).join('') : '<div class="meta">まだ登録がありません</div>';
+    $('my-s').innerHTML = d.staff.length ? d.staff.map(function (s) {
+      return '<div class="it"><div><div class="nm">' + joinParts([s.name, (s.skills || []).join('、')], '・') + '</div><div class="meta">'
+        + joinParts([s.date, (s.unit_min ? s.unit_min + '万〜' : ''), s.location], ' ／ ') + '</div></div>'
+        + '<div class="act">' + (s.hasSheet ? '<span class="st st-sheet">📎 シートあり</span>' : '')
+        + (s.status !== 'closed' ? '<label class="btn btn-l btn-s fpick">' + (s.hasSheet ? 'シートを差し替え' : 'スキルシートを添付') + '<input type="file" accept=".pdf,.xlsx,.xls,.docx,.doc" onchange="uploadLater(' + Number(s.id) + ',this)"></label>' : '')
+        + '<span class="st st-' + esc(s.status) + '">' + esc(ST_LABEL[s.status] || s.status) + '</span>'
+        + (s.status !== 'closed' ? '<button class="btn btn-l btn-s" onclick="closeItem(\'staff\',' + Number(s.id) + ')">終了にする</button>' : '') + '</div></div>';
+    }).join('') : '<div class="meta">まだ登録がありません</div>';
+  }).catch(function (e) { if (ME) myFail(errMsg(e)); });
+}
+// 一覧から、登録済みの要員にスキルシートを添付・差し替え
+function uploadLater(sid, el) {
+  var f = el.files && el.files[0]; el.value = '';
+  var bad = checkFile(f); if (bad) { alert(bad); return; }
+  $('my-s').insertAdjacentHTML('afterbegin', '<div class="meta" id="up-msg">スキルシートを送っています...</div>');
+  uploadOne(sid, f).then(function (d) {
+    if (!d.success) { alert(d.error || '添付できませんでした'); loadMy(); return; }
+    loadMy(); alert('スキルシートを添付しました');
+  }).catch(function (e) { alert(errMsg(e)); loadMy(); });
+}
+function closeItem(target, id) {
+  if (!confirm('募集を終了にします。よろしいですか？（元には戻せません。再開する場合はSKETにご連絡ください）')) return;
+  api({ type: 'bp_close', target: target, id: id }).then(function (d) {
+    if (!d.success) { alert(d.error || '変更できませんでした'); return; }
+    loadMy();
+  }).catch(function (e) { alert(errMsg(e)); });
+}
+
+// ---------- 起動 ----------
+(function init() {
+  if (location.hash === '#apply') { show('apply'); return; }
+  // 社内のツールからBPのIDでログインして移ってきた場合は、案内を出す
+  if (/[?&]from=internal\b/.test(location.search)) $('lg-info').classList.remove('hide');
+  if (!getToken()) { show('login'); return; }
+  apiGet('me').then(function (d) {
+    if (d && d.success && d.me) enter(d.me); else { setToken(''); show('login'); }
+  }).catch(function () { show('login'); });
+})();
+</script>
+</body>
+</html>
