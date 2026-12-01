@@ -1558,6 +1558,17 @@ function projDupKey_(source, name) {
   if (!n || !b || n === '案件名不明' || b === 'ai解析追加' || b === '不明') return '';
   return b + '|' + n;
 }
+// 要員の所属会社と案件元が同じ会社なら、マッチから外す（同じ会社の中の話なので提案対象にならない）
+//   ※自社（SKET）同士は、自社案件に自社要員を出せるので外さない
+function sameCompany_(s, p) {
+  var norm = function(v) {
+    return String(v || '').normalize('NFKC').toLowerCase()
+      .replace(/株式会社|\(株\)|有限会社|合同会社/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+  };
+  var a = norm(s.source), b = norm(p.source);
+  if (!a || !b || a === 'sket') return false;
+  return a === b;
+}
 function unitDiff_(s, p) {
   var umax = (typeof p.unit_max === 'number' && p.unit_max > 0) ? p.unit_max : null;
   var umin = (typeof s.unit_min === 'number' && s.unit_min > 0) ? s.unit_min : null;
@@ -1783,6 +1794,7 @@ function renderHot() {
   var all = [], aiCnt = 0;
   ps.forEach(function(p) {
     ss.forEach(function(s) {
+      if (sameCompany_(s, p)) return;   // 同じ会社どうしはマッチ対象外
       var r = getScore(s, p);
       if (r.src === 'ai') aiCnt++;
       if (r.total < hotState.min) return;
@@ -1943,7 +1955,7 @@ function pickS(id) {
   document.querySelectorAll('[id^="sli-"]').forEach(function(e) { e.classList.remove('on'); });
   var el = document.getElementById('sli-' + id); if (el) el.classList.add('on');
   var s = STAFF.find(function(x) { return x.id === id; }); if (!s) return;
-  var res = PROJECTS.filter(function(p) { return getSt('project', p.id) !== 'closed'; }).map(function(p) {
+  var res = PROJECTS.filter(function(p) { return getSt('project', p.id) !== 'closed' && !sameCompany_(s, p); }).map(function(p) {
     var sc = getScore(s, p);
     sc.p = p; sc.s = s;
     return sc;
@@ -1974,7 +1986,7 @@ function pickP(id) {
   document.querySelectorAll('[id^="pli-"]').forEach(function(e) { e.classList.remove('on'); });
   var el = document.getElementById('pli-' + id); if (el) el.classList.add('on');
   var p = PROJECTS.find(function(x) { return x.id === id; }); if (!p) return;
-  var res = STAFF.filter(function(s) { return getSt('staff', s.id) !== 'closed'; }).map(function(s) {
+  var res = STAFF.filter(function(s) { return getSt('staff', s.id) !== 'closed' && !sameCompany_(s, p); }).map(function(s) {
     var sc = getScore(s, p);
     sc.p = p; sc.s = s;
     return sc;
