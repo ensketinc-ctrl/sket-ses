@@ -797,6 +797,7 @@ function sanitizeSkills(list) {
     }
     if (x.unit_min !== undefined) {
       var un = Number(x.unit_min);
+      x.unit_min_unknown = !(isFinite(un) && un > 0);   // ★出し値計算では「不明」として扱う（60は仮の値）
       x.unit_min = (isFinite(un) && un > 0) ? un : 60;
     }
   });
@@ -1581,17 +1582,56 @@ var UNIT_STYLE = {
 function unitLabel_(d) {
   var c = unitClass_(d);
   if (c === 'unknown') return '単価未定（交渉余地あり）';
-  if (c === 'fit')     return '粗利 +' + d + '万';
+  if (c === 'fit')     return '上限との差 +' + d + '万';
   if (c === 'nego')    return '要交渉 ' + (-d) + '万オーバー';
   if (c === 'talk')    return '要相談 ' + (-d) + '万オーバー';
   return (-d) + '万オーバー';
+}
+// ===========================================================================
+// 提案単価（出し値）の自動計算 ★SES提案ルール（基本方針：利益確保）
+//   ・伝える金額 ＝ 要員の希望単価＋10万（案件の上限を超えるなら上限ぴったり）
+//     ただし「要員＋5万」より下にはしない（上限との差が5万未満なら「要員＋5万・相談可」）
+//   ・基本ライン ＝ 要員＋5万 … ここまでは担当者の判断で下げてOK
+//   ・最終ライン ＝ 要員の希望単価（原価）… 基本ラインより下げるときは、上長に確認。原価割れは不可
+//   ・上位が上限から動かないときは、要員側に「上限−5万」で出せるか相談
+//   ・上限を10万超えてオーバー（オレンジ・赤）は提案前に相談
+//   ・自社要員（所属がSKET）は粗利10万が最低ライン（それより下げない／BPへの値下げ相談はない）
+// ===========================================================================
+var OFFER_MARGIN_TARGET = 10;  // 狙う粗利（万円）
+var OFFER_MARGIN_BASE   = 5;   // 基本ライン（守る粗利・万円）
+var OFFER_MARGIN_OWN    = 10;  // 自社要員の最低粗利（万円）。自社要員はこれより下げない
+function calcOffer_(s, p) {
+  // 希望単価が不明（仮の60）や、読み取りミスと思われる値（20万未満・200万超）は計算しない
+  if (s.unit_min_unknown) return null;
+  var umin = (typeof s.unit_min === 'number' && s.unit_min >= 20 && s.unit_min <= 200) ? s.unit_min : null;
+  if (umin === null) return null;
+  var umax = (typeof p.unit_max === 'number' && p.unit_max >= 20 && p.unit_max <= 200) ? p.unit_max : null;  // 範囲外は「未定」扱い
+  var own   = (s.source === 'SKET');       // 自社要員：粗利10万が最低ライン（BPへの値下げ相談はない）
+  var base  = umin + (own ? OFFER_MARGIN_OWN : OFFER_MARGIN_BASE);   // 基本ライン
+  var floor = own ? base : umin;           // 最終ライン（BP要員は原価、自社要員は粗利10万）
+  var offer = umin + OFFER_MARGIN_TARGET;
+  if (umax !== null && offer > umax) offer = Math.max(umax, base);
+  var short = (umax !== null && umax < base);            // 上限内では最低限の粗利が取れない
+  var bpAsk = (short && !own) ? umax - OFFER_MARGIN_BASE : null;   // 要員側に相談する仕入単価
+  var c = unitClass_(unitDiff_(s, p));
+  var verdict, vcls;
+  if (c === 'talk' || c === 'over') { verdict = '提案前に上長に相談'; vcls = 'over'; }
+  else if (short && own) { verdict = '提案OK（自社要員：上限を超えるので「相談可」で提示）'; vcls = 'nego'; }
+  else if (short) { verdict = '提案OK（上限を超えるので「相談可」で提示）'; vcls = 'nego'; }
+  else if (umax === null) { verdict = '提案OK（案件単価が未定）'; vcls = 'fit'; }
+  else { verdict = '提案OK'; vcls = 'fit'; }
+  return { offer: offer, base: base, floor: floor, own: own, short: short, umax: umax, bpAsk: bpAsk, profit: offer - umin, verdict: verdict, vcls: vcls };
 }
 function unitBadge_(s, p) {
   var d = unitDiff_(s, p);
   var c = unitClass_(d);
   var st = UNIT_STYLE[c];
+  if (s.unit_min_unknown) { st = UNIT_STYLE.unknown; return '<span class="ubadge" style="background:' + st.bg + ';color:' + st.fg + '">' + st.icon + ' 要員の単価は要相談</span>'; }
+  var o = calcOffer_(s, p);
+  if (o && c !== 'talk' && c !== 'over' && c !== 'unknown') st = UNIT_STYLE[o.vcls];   // 色を判定（提案OK／相談可）に合わせる
+  var lbl = (o && c !== 'talk' && c !== 'over') ? '出し値 ' + o.offer + '万' + (c === 'unknown' ? '（単価未定）' : o.short ? '・相談可' : '') : unitLabel_(d);
   return '<span class="ubadge" style="background:' + st.bg + ';color:' + st.fg + '">'
-    + st.icon + ' ' + unitLabel_(d) + '</span>';
+    + st.icon + ' ' + lbl + '</span>';
 }
 
 // ===========================================================================
@@ -1626,8 +1666,8 @@ function calcPriority(s, p, r) {
   //   → 額ではなく「要員の希望単価 ÷ 案件の上限単価」の比率で評価し、安すぎる側は減点する。
   if (d !== null && d >= 0) {
     var ratio = s.unit_min / p.unit_max, pct = Math.round(ratio * 100);
-    if (ratio >= UNIT_BAND_BEST_MIN)      { pts.push(18);  if (d >= 5) reasons.push({t:'粗利+' + d + '万', c:'fit'}); }
-    else if (ratio >= UNIT_BAND_OK_MIN)   { pts.push(10);  reasons.push({t:'粗利+' + d + '万', c:'fit'}); }
+    if (ratio >= UNIT_BAND_BEST_MIN)      { pts.push(18);  if (d >= 5) reasons.push({t:'粗利+' + Math.min(d, OFFER_MARGIN_TARGET) + '万', c:'fit'}); }
+    else if (ratio >= UNIT_BAND_OK_MIN)   { pts.push(10);  reasons.push({t:'粗利+' + Math.min(d, OFFER_MARGIN_TARGET) + '万', c:'fit'}); }
     else if (ratio >= UNIT_BAND_WARN_MIN) { pts.push(-6);  reasons.push({t:'★単価乖離 ' + pct + '%', c:'talk'}); }
     else                                  { pts.push(-15); reasons.push({t:'★単価乖離 ' + pct + '%（提案困難）', c:'over'}); }
   }
@@ -2294,16 +2334,51 @@ function openDet(sId, pId, isMatch) {
   h += '</div>';
   // 単価の商談可否を明示（オーバーでも通ることがあるので、隠さず数字で見せる）
   var _d = unitDiff_(s, p), _uc = unitClass_(_d), _us = UNIT_STYLE[_uc];
+  var _o = calcOffer_(s, p);
+  if (_o && _uc === 'fit') _us = UNIT_STYLE[_o.vcls];
+  if (s.unit_min_unknown) { _uc = 'unknown'; _us = UNIT_STYLE.unknown; }   // 要員の単価が不明（仮の60）のときは差額を出さない   // 上限との差が0〜4万のときは「相談可」の黄色にそろえる
   h += '<div style="background:' + _us.bg + ';color:' + _us.fg + ';border-radius:8px;padding:9px 12px;margin:8px 0;font-size:12px;font-weight:700">'
-     + _us.icon + ' ' + unitLabel_(_d)
-     + '<span style="font-weight:400;margin-left:8px">案件 ' + p.unit + ' ／ 要員希望 ' + s.unit_min + '万〜</span>'
-     + (_uc === 'nego' ? '<div style="font-weight:400;font-size:11px;margin-top:3px">10万以内のオーバーです。交渉次第で通る可能性があります。</div>' : '')
-     + (_uc === 'unknown' ? '<div style="font-weight:400;font-size:11px;margin-top:3px">案件単価が「スキル見合い」等で未定です。交渉余地が大きい可能性があります。</div>' : '')
+     + _us.icon + ' ' + (s.unit_min_unknown ? '要員の単価は要相談' : unitLabel_(_d))
+     + '<span style="font-weight:400;margin-left:8px">案件 ' + p.unit + ' ／ 要員希望 ' + (s.unit_min_unknown ? '要相談' : s.unit_min + '万〜') + '</span>'
+     + ((_o && _o.short && _o.vcls !== 'over') ? '<div style="font-weight:400;font-size:11px;margin-top:3px">最低限のもうけを取ると上限を超えるため「相談可」で提示します。下の「提案する単価」の手順で進めてください。</div>' : '')
+     + (_uc === 'unknown' && !s.unit_min_unknown ? '<div style="font-weight:400;font-size:11px;margin-top:3px">案件単価が「スキル見合い」等で未定です。交渉余地が大きい可能性があります。</div>' : '')
      + '</div>';
+  if (_o) {
+    var _os = UNIT_STYLE[_o.vcls];
+    h += '<div style="border:2px solid ' + _os.fg + ';border-radius:8px;padding:10px 12px;margin:8px 0;font-size:12px;line-height:1.8">'
+       + '<div style="font-weight:700;color:' + _os.fg + ';margin-bottom:4px">提案する単価（自動計算）… ' + _o.verdict + '</div>';
+    if (_o.vcls === 'over') {
+      // 10万超のオーバー：担当者が先に動かないよう、金額の手順は出さない
+      h += '<div>案件の上限を大きく超えています。<strong>提案・連絡の前に、上長に相談</strong>してください。</div>';
+    } else {
+      if (_o.own) {
+        h += '<div>相手に伝える金額：<strong style="font-size:15px">' + _o.offer + '万（スキル見合い・相談可）</strong></div>'
+           + '<div>最低ライン：<strong>' + _o.floor + '万</strong>（自社要員はもうけ10万が最低。これより下は不可）</div>'
+           + (_o.short ? '<div style="margin-top:4px">上位が' + _o.umax + '万（上限）から動かない場合：上長に相談</div>' : '');
+      } else {
+      h += '<div>相手に伝える金額：<strong style="font-size:15px">' + _o.offer + '万（スキル見合い・相談可）</strong></div>'
+         + (_o.offer > _o.base
+             ? '<div>基本ライン：<strong>' + _o.base + '万</strong>（ここまでは自分の判断で下げてOK）</div>'
+             : '<div>基本ライン：<strong>' + _o.base + '万</strong>（今回はこれ以上、自分の判断では下げない）</div>')
+         + '<div>最終ライン：<strong>' + _o.floor + '万</strong>（' + _o.base + '万より下げるときは、上長に確認。' + _o.floor + '万より下は赤字なので不可）</div>';
+      if (_o.bpAsk !== null) {
+        h += '<div style="margin-top:4px">上位が' + _o.umax + '万（上限）から動かない場合：<br>'
+           + '① 要員の会社に<strong>「' + _o.bpAsk + '万で出せるか」</strong>を相談（案件の単価は言わない）<br>'
+           + '② 無理なら、上長に確認'
+           + (_o.umax > _o.floor ? '（' + _o.umax + '万で出すと、もうけ' + (_o.umax - _o.floor) + '万）'
+             : _o.umax === _o.floor ? '（' + _o.umax + '万で出すと、もうけなし）'
+             : '（要員の会社に' + _o.umax + '万以下にしてもらえないと赤字）')
+           + '</div>';
+      }
+      }
+    }
+    h += '<div style="color:#6B7280;font-size:11px;margin-top:4px">※案件の会社に要員の希望単価は言わない／要員の会社に案件の単価は言わない</div>'
+       + '</div>';
+  }
   h += '<div class="dsec"><div class="dsh">要員情報</div>';
   h += '<div class="drow"><span class="dlbl">氏名</span><span class="dval">' + s.name + '</span></div>';
   h += '<div class="drow"><span class="dlbl">所在地</span><span class="dval">' + (s.location||'不明') + '</span></div>';
-  h += '<div class="drow"><span class="dlbl">希望単価</span><span class="dval">' + s.unit_min + '万〜</span></div>';
+  h += '<div class="drow"><span class="dlbl">希望単価</span><span class="dval">' + (s.unit_min_unknown ? '要相談' : s.unit_min + '万〜') + '</span></div>';
   h += '<div class="drow"><span class="dlbl">稼働開始</span><span class="dval">' + s.start + '</span></div>';
   h += '<div class="drow"><span class="dlbl">リモート</span><span class="dval">' + (s.remote?'フルリモート希望':'常駐可') + '</span></div>';
   h += '<div class="drow"><span class="dlbl">所属BP</span><span class="dval">' + s.source + '</span></div>';
@@ -2358,14 +2433,15 @@ function genProposalMail(sId, pId) {
     setProp(p.id, s.id, '提案中', true);
     refreshProp_(p.id, s.id);   // ★提案日チップも一緒に描き直す
   }
+  var _mo = calcOffer_(s, p);
   var prompt = 'あなたはSES業界で経験を積んだ営業担当者です。以下の要員情報・案件情報をもとに、'
     + '案件担当者（発注元のBPまたはエンド企業の窓口）へ送る「要員提案メール」を、件名を含めて作成してください。\n\n'
     + '【要員情報】\n名前: ' + s.name + '\nスキル: ' + (s.skills||[]).join('、')
-    + '\n希望単価: ' + s.unit_min + '万〜\n稼働開始: ' + s.start
+    + '\n提示単価: ' + (_mo ? _mo.offer + '万（スキル見合い・相談可）' : 'スキル見合い・相談可') + '\n稼働開始: ' + s.start
     + '\nリモート: ' + (s.remote?'フルリモート希望':'常駐可')
-    + '\n所在地: ' + (s.location||'不明') + '\n所属BP: ' + s.source
+    + '\n所在地: ' + (s.location||'不明')
     + '\n\n【案件情報】\n案件名: ' + p.name + '\n必須スキル: ' + (p.skills||[]).join('、')
-    + '\n単価: ' + p.unit + '\n勤務形態: ' + p.remote
+    + '\n勤務形態: ' + p.remote
     + '\n稼働開始: ' + p.start + '\n情報元: ' + p.source
     + '\n\n【マッチング結果】\n総合スコア: ' + sc.total + '点/100点'
     + '\n一致スキル: ' + (sc.hit.join('、')||'なし')
@@ -2375,9 +2451,13 @@ function genProposalMail(sId, pId) {
     + '・一致スキルには具体的に触れてください。不足スキルがある場合は隠さず、誇張せず一言だけ正直に触れてください（キャッチアップ意欲や類似経験があれば軽く補足する程度で構いません）。信頼関係を損なう誇大な売り込みはしないでください。\n'
     + '・本文の最後に、「面談日程の調整」または「スキルシートの送付可否」など、相手に次のアクションを促す一文を必ず入れてください。\n'
     + '・全体で300〜400字程度（件名を除く）に収めてください。\n'
-    + '・送信元は株式会社SKET営業担当です。件名は「件名：」から始め、本文は改行で区切ってください。';
+    + '・送信元は株式会社SKET営業担当です。件名は「件名：」から始め、本文は改行で区切ってください。\n'
+    + '・単価は上記の「提示単価」をそのまま「' + (_mo ? _mo.offer + '万（スキル見合い・相談可）' : 'スキル見合い・相談可') + '」と書いてください。それ以外の金額や、要員の所属会社名は絶対に書かないでください。';
   callClaude(prompt).then(function(text) {
-    box.textContent = text; btn.style.display = 'inline-block'; btn.textContent = 'コピー';
+    box.textContent = text;
+    btn.style.display = 'inline-block';
+    // 上限を大きく超える組み合わせは、コピー前に気づけるようボタンに注意を出す（本文には入れない＝誤送信防止）
+    btn.textContent = (_mo && _mo.vcls === 'over') ? 'コピー（※送る前に、上長に相談）' : 'コピー';
   }).catch(function(e) { box.textContent = 'エラー: ' + e.message; });
 }
 function copyResultBox(boxId, btnId) {
@@ -2396,14 +2476,19 @@ function genBpLineMsg(sId, pId) {
   var box = document.getElementById('bplinepr');
   var btn = document.getElementById('linecopybtn');
   box.className = 'pr show'; box.textContent = '生成中...'; btn.style.display = 'none';
+  var _uKnown = !s.unit_min_unknown && typeof s.unit_min === 'number' && s.unit_min > 0;
+  var _uTxt = _uKnown ? '希望単価' + s.unit_min + '万〜' : '希望単価は要相談';
+  var _uQ = _uKnown ? '「希望単価（' + s.unit_min + '万）で提案してよいか」' : '「単価は要相談で進めてよいか」';
   var prompt = 'あなたはSES業界の営業担当者です。以下の要員・案件情報をもとに、BP（協力会社）の担当者へLINEで送る、'
     + '要員提案の確認連絡文を作成してください。\n\n'
-    + '要員: ' + s.name + '（スキル: ' + (s.skills||[]).join('、') + '、希望単価' + s.unit_min + '万〜、稼働開始: ' + s.start + '）\n'
-    + '案件: ' + p.name + '（単価' + p.unit + '、' + p.remote + (p.location?'／'+p.location:'') + '、稼働開始: ' + p.start + '）\n\n'
+    + '要員: ' + s.name + '（スキル: ' + (s.skills||[]).join('、') + '、' + _uTxt + '、稼働開始: ' + s.start + '）\n'
+    + '案件: ' + p.name + '（' + p.remote + (p.location?'／'+p.location:'') + '、稼働開始: ' + p.start + '）\n\n'
     + '【文面作成時の注意点】\n'
     + '・実際の営業担当がLINEで送るような、簡潔で率直な文体にしてください。絵文字や「お世話になっております」のような堅い定型挨拶は不要で、本題から入ってください。\n'
-    + '・「この要員を提案してよいか」「単価感（' + p.unit + '）で受け入れ可能か」「稼働開始時期（' + p.start + '）に問題ないか」のうち、この案件・要員の組み合わせで実務上確認すべき点を1〜2個具体的に問いかけてください。\n'
-    + '・全体で150〜200字程度に収めてください。件名は不要、本文のみを出力してください。';
+    + '・「この要員を提案してよいか」' + _uQ + '「稼働開始時期（' + p.start + '）に問題ないか」のうち、この案件・要員の組み合わせで実務上確認すべき点を1〜2個具体的に問いかけてください。\n'
+    + '・全体で150〜200字程度に収めてください。件名は不要、本文のみを出力してください。\n'
+    + '・案件側の単価・予算・金額は絶対に書かないでください（書いてよい金額は要員の希望単価だけです）。'
+    + (_uKnown ? '' : '\n・要員の希望単価は「要相談」と書き、金額は一切書かないでください。');
   callClaude(prompt).then(function(text) {
     box.textContent = text; btn.style.display = 'inline-block'; btn.textContent = 'コピー';
   }).catch(function(e) { box.textContent = 'エラー: ' + e.message; });
