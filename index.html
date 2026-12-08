@@ -800,6 +800,11 @@ function sanitizeSkills(list) {
       x.unit_min_unknown = !(isFinite(un) && un > 0);   // ★出し値計算では「不明」として扱う（60は仮の値）
       x.unit_min = (isFinite(un) && un > 0) ? un : 60;
     }
+    // ★2026/12/08：案件の「一部リモート」「週N出社」などは「ハイブリッド」として扱う（表示・絞り込み・採点を統一）
+    //   元の書き方（週2出社など）は出社頻度の判断に必要なので、カッコ書きで残す
+    if (typeof x.remote === 'string' && x.remote.indexOf('ハイブリッド') !== 0 && workMode_(x.remote) === 'ハイブリッド') {
+      x.remote = 'ハイブリッド（' + x.remote + '）';
+    }
   });
   return list;
 }
@@ -982,6 +987,46 @@ function startMonth_(str) {
 //   ・尚可スキルは加点のみ（分母に入れない）
 //   ・必須スキル一致ゼロの場合は総合25点で頭打ち（＝下駄の撤廃）
 // ===========================================================================
+// ---- 勤務形態と通勤圏（2026/12/08）----
+// 案件の勤務形態を「リモート／ハイブリッド／常駐／要確認」の4つにそろえる
+function workMode_(str) {
+  var v = String(str || '');
+  if (/ハイブリッド|一部リモート|リモート併用|週\s*[1-4１-４一二三四](\s*[-〜~～]\s*[1-5１-５])?\s*(日|回)?\s*(程度)?\s*出社/.test(v)) return 'ハイブリッド';
+  if (/常駐|出社必須|リモート不可|週\s*[5５五]\s*(日|回)?\s*出社/.test(v)) return '常駐';
+  if (/リモート|テレワーク/.test(v)) return 'リモート';
+  return '要確認';
+}
+// 現実的に通える範囲（同じ都道府県、または下の通勤圏の中）
+var COMMUTE_AREAS = [
+  ['東京', '神奈川', '埼玉', '千葉'],
+  ['大阪', '京都', '兵庫', '奈良', '滋賀', '和歌山'],
+  ['愛知', '岐阜', '三重'],
+  ['福岡', '佐賀']
+];
+var PREFS_ = ['北海道','青森','岩手','宮城','秋田','山形','福島','茨城','栃木','群馬','埼玉','千葉','東京','神奈川',
+  '新潟','富山','石川','福井','山梨','長野','岐阜','静岡','愛知','三重','滋賀','京都','大阪','兵庫','奈良','和歌山',
+  '鳥取','島根','岡山','広島','山口','徳島','香川','愛媛','高知','福岡','佐賀','長崎','熊本','大分','宮崎','鹿児島','沖縄'];
+// 「東京都」「東京都港区」「東京」→「東京」。「大阪市」→「大阪」。都道府県と判定できないもの（関東、首都圏など）は空文字＝勤務地情報なし扱い
+function prefKey_(loc) {
+  var v = String(loc || '').trim();
+  for (var i = 0; i < PREFS_.length; i++) {
+    if (v.indexOf(PREFS_[i]) === 0) return PREFS_[i];
+  }
+  return '';
+}
+// 戻り値：'same'（同じ都道府県）／'area'（同じ通勤圏）／'far'（通勤圏外）／null（勤務地情報なし）
+function commuteRel_(a, b) {
+  var x = prefKey_(a), y = prefKey_(b);
+  if (!x || !y) return null;
+  if (x === y) return 'same';
+  for (var i = 0; i < COMMUTE_AREAS.length; i++) {
+    if (COMMUTE_AREAS[i].indexOf(x) >= 0 && COMMUTE_AREAS[i].indexOf(y) >= 0) return 'area';
+  }
+  return 'far';
+}
+// 出社のある案件（常駐・ハイブリッド）で通勤圏外の要員は、総合点をこの点数までに抑える
+var FAR_SCORE_CAP = 40;
+
 function calcScore(s, p) {
   var sset = {}, scats = {};
   (s.skills || []).forEach(function(x) {
@@ -1039,23 +1084,31 @@ function calcScore(s, p) {
 
   // ---- 働き方（15点）----
   // s.work_pref: 'remote'(リモート希望) / 'flex'(出社も可) / 'onsite'(常駐希望) / 'unknown'(記載なし=柔軟扱い)
-  var mode = p.remote || '要確認';
+  var mode = workMode_(p.remote);
   var pref = s.work_pref || (s.remote ? 'remote' : 'unknown');
   var isOnsite = (mode === '常駐');
   var isHybrid = (mode === 'ハイブリッド');
-  var workPts, locNote = null;
+  var workPts, locNote = null, farCap = false;
+  // ★2026/12/08：出社のある案件は「現実的に通える範囲」かどうかで判定する
+  var rel = (isOnsite || isHybrid) ? commuteRel_(p.location, s.location) : null;
+  var farNote = (rel === 'far') ? p.location + '⇔' + s.location + '（通勤圏外）' : null;
+  if (rel === 'far') farCap = true;
 
   function byLocation_() {
-    if (!p.location || !s.location) { locNote = '勤務地情報なし'; return 8; }
-    if (p.location === s.location) return 15;
-    locNote = p.location + '⇔' + s.location + '（勤務地不一致）';
-    return 2;
+    if (rel === null) { locNote = '勤務地情報なし'; return 8; }
+    if (rel === 'same') return 15;
+    if (rel === 'area') { locNote = p.location + '⇔' + s.location + '（通勤圏内・通勤時間の確認要）'; return 12; }
+    locNote = farNote;
+    return 0;
   }
   if (isOnsite) {
-    if (pref === 'remote') { workPts = 0; locNote = '常駐案件 × リモート希望の要員'; }
+    if (pref === 'remote') { workPts = 0; locNote = '常駐案件 × リモート希望の要員' + (farNote ? '／' + farNote : ''); }
     else workPts = byLocation_();
   } else if (isHybrid) {
-    if (pref === 'remote') { workPts = 6; locNote = 'ハイブリッド案件 × リモート希望の要員（出社頻度の確認要）'; }
+    if (pref === 'remote') {
+      workPts = (rel === 'far') ? 0 : 6;
+      locNote = 'ハイブリッド案件 × リモート希望の要員（出社頻度の確認要）' + (farNote ? '／' + farNote : '');
+    }
     else workPts = byLocation_();
   } else {
     // フルリモート案件：常駐希望の要員はやや減点
@@ -1065,8 +1118,11 @@ function calcScore(s, p) {
   var total = skillPts + unitPts + timePts + workPts;
   // 必須スキルが1つも当たっていない場合は上限25点（＝下駄の撤廃）
   if (skillPts === 0 && (p.skills || []).length > 0) total = Math.min(total, 25);
+  // 出社のある案件で通勤圏外の要員は上限40点（東京の案件に大阪の要員、など）
+  if (farCap) total = Math.min(total, FAR_SCORE_CAP);
 
   return {
+    farCap: farCap,
     total: total, skillPts: skillPts, unitPts: unitPts, timePts: timePts, workPts: workPts,
     hit: hit, part: part, miss: miss, prefHit: prefHit,
     locNote: locNote, unitNote: unitNote, timeNote: timeNote,
@@ -1080,7 +1136,7 @@ function getScore(s, p) {
   var ai = SCORES[p.id + '_' + s.id];
   if (ai && typeof ai.s === 'number' && ai.s > 0) {
     r.ruleTotal = r.total;
-    r.total = ai.s;
+    r.total = r.farCap ? Math.min(ai.s, FAR_SCORE_CAP) : ai.s;   // AI採点でも通勤圏外の上限は適用する
     r.reason = ai.r || '';
     r.src = 'ai';
   }
@@ -2037,9 +2093,13 @@ function applyPFilter() {
   var list = PROJECTS.filter(function(p) {
     if (!matchesQ(p, fs.q)) return false;
     if (fs.remote) {
-      var isR = /リモート|テレワーク/.test(p.remote||'');
+      // ハイブリッド（一部リモート・週N出社）は「リモート可」「常駐」のどちらにも表示する
+      var wm = workMode_(p.remote);
+      var isH = (wm === 'ハイブリッド');
+      var isR = isH || wm === 'リモート';
+      var isS = isH || wm === '常駐';
       if (fs.remote === 'r' && !isR) return false;
-      if (fs.remote === 's' && !/常駐/.test(p.remote||'')) return false;
+      if (fs.remote === 's' && !isS) return false;
     }
     if (fs.status && getSt('project', p.id) !== fs.status) return false;
     if (!matchesFresh(p.date, fs.fresh)) return false;
