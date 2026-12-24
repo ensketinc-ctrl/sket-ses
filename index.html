@@ -677,7 +677,7 @@ function safeText_(s) {
   return String(s).replace(/[<>"'`&\\]/g, function (c) { return { '<': '＜', '>': '＞', '"': '”', "'": '’', '`': '｀', '&': '＆', '\\': '＼' }[c]; });
 }
 var PROJECTS = [], STAFF = [];
-var SCORES = {};   // AI採点結果（key: "案件ID_要員ID" → {s:スコア, r:理由}）深夜バッチが生成
+var SCORES = {};   // AI採点結果（key: "案件ID_要員ID" → {s:スコア, r:理由}）登録の約1分後（即時採点）と深夜2時にGASが生成
 var BPS = [];      // BPリスト（要員を出せる取引先。GASの buildBPList() が生成）
 var SENT = {};     // BP配信ログ（key: "案件ID_BP名" → 配信日）
 var _pendP = [], _pendS = [], _pendSFiles = [], _pendSUrls = [];
@@ -2582,7 +2582,7 @@ function openDet(sId, pId, isMatch) {
        + '<div style="font-size:11px;color:#6366F1;margin-top:3px">（ルールベース参考値: ' + sc.ruleTotal + '点。下の内訳はルールベースの計算です）</div></div>';
   } else {
     h += '<div style="background:#F3F4F6;border-radius:8px;padding:8px;margin-bottom:10px;font-size:11px;color:#6B7280">'
-       + 'この組み合わせはまだAI採点されていません（ルールベースのスコアです）。深夜バッチで自動的に精査されます。</div>';
+       + 'この組み合わせはまだAI採点されていません（ルールベースのスコアです）。登録の約1分後から順番に自動採点されます（件数が多い日は翌日になることがあります）。「再読込」を押すと、採点済みの点数が反映されます。</div>';
   }
   h += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">'
      + '<span style="font-size:12px;color:#6B7280">提案状況</span>' + propBtn_(p.id, s.id)
@@ -3195,7 +3195,7 @@ function confirmAdd() {
       + (dupP ? '\n同じBPからの再配信のため追加せず、元の案件の登録日を今日に更新しました ' + dupP + '件：' + dupNames.slice(0, 5).join('、') + (dupP > 5 ? ' ほか' : '') : '')
       + (failNames.length ? '\n⚠ 通信エラーで保存できなかった案件 ' + failNames.length + '件：' + failNames.slice(0, 5).join('、') + '（貼り付け直してください）' : '')
       + (upSheets ? '\nスキルシート ' + upSheets + '件をGoogle Driveに保存しました' : '')
-      + '\n※マッチ度はすぐルールベースで表示されます。AIによる精査は深夜2時に自動実行され、翌朝スコアが更新されます。';
+      + '\n※マッチ度はすぐルールベースで表示されます。AIの採点は登録の約1分後に自動で始まります（件数が多いと十数分以上、1日の上限を超えた分は翌日になります）。少し待ってから「再読込」を押すと反映されます。';
     document.getElementById('allta').value = ''; _pendP = []; _pendS = []; _pendSFiles = []; _pendSUrls = [];
     if (needSync && GAS_URL) { rs.textContent += '\n（案件の番号を正しく合わせるため、最新データを読み直しています）'; loadData(); }
   }
