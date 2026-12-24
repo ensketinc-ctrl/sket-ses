@@ -1311,6 +1311,8 @@ function getPropIdx_() {
     if (v.by) idx.by[v.by] = true;
     if (!PROP_ACTIVE[v.st]) return;
     var a = k.split('_'), pid = Number(a[0]), sid = Number(a[1]);
+    // 担当の記録がない「成約」は、以前のボタンの押し間違いで残ったもの（2026/8〜10）なので出さない
+    if (v.st === '成約' && !v.by) return;
     // 案件か要員が「終了」なら、もう動いていないので出さない（成約は残す）
     if (v.st !== '成約' && (getSt('project', pid) === 'closed' || getSt('staff', sid) === 'closed')) return;
     var o = { pid: pid, sid: sid, st: v.st, by: v.by || '' };
