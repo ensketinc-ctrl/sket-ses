@@ -55,6 +55,9 @@ body{background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#1A
 .propsel{-webkit-appearance:none;appearance:none;padding-right:12px;font-family:inherit}
 .propwrap{display:inline-flex;align-items:center;gap:5px}
 .propdate{font-size:10px;padding:3px 8px;border-radius:20px;font-weight:700;white-space:nowrap}
+.propown{font-size:10px;padding:3px 8px;border-radius:20px;font-weight:700;white-space:nowrap;background:#1F2937;color:#fff}
+.actline{font-size:11px;line-height:1.5;color:#9A3412;background:#FFF7ED;border-radius:6px;padding:4px 8px;margin-bottom:6px}
+.stafflink{color:#7C3AED;font-weight:700;background:none;border:none;padding:0;font-size:inherit;font-family:inherit;cursor:pointer;text-decoration:underline;text-align:left}
 .hotsum{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:#fff;border-bottom:1px solid #E4E6EA}
 .hotsum span{font-size:11px;padding:4px 10px;border-radius:20px;font-weight:700}
 .sc-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid #E4E6EA}
@@ -226,7 +229,8 @@ textarea:focus{outline:none;border-color:#2563EB}
       <option value="unknown">単価未定のみ</option>
     </select>
     <input class="si" style="flex:1;min-width:120px" placeholder="案件名・要員名・スキルで絞り込み..." oninput="hotState.q=this.value;renderHot()">
-    <select class="si" style="width:150px" onchange="hotState.prop=this.value;renderHot()">
+    <select class="si" style="width:140px" id="hotby" onchange="setHotBy_(this.value)"><option value="">担当：全員</option></select>
+    <select class="si" style="width:150px" id="hotprop" onchange="hotState.prop=this.value;renderHot()">
       <option value="未提案" selected>未提案のみ</option>
       <option value="">提案状況：全て</option>
       <option value="提案中">提案中のみ</option>
@@ -300,7 +304,7 @@ textarea:focus{outline:none;border-color:#2563EB}
 
 <div id="tab-projs" class="sec">
   <div class="lbar">
-    <input class="si" style="flex:1;min-width:120px" placeholder="案件名・スキルで検索..." oninput="pFilterState.q=this.value;applyPFilter()">
+    <input class="si" style="flex:1;min-width:120px" placeholder="案件名・スキルで検索..." oninput="pFilterState.q=this.value;pFilterState.id=0;applyPFilter()">
     <select class="si" style="width:90px" onchange="pFilterState.remote=this.value;applyPFilter()">
       <option value="">勤務:全て</option><option value="r">リモート可</option><option value="s">常駐</option>
     </select>
@@ -319,7 +323,7 @@ textarea:focus{outline:none;border-color:#2563EB}
 
 <div id="tab-staffs" class="sec">
   <div class="lbar">
-    <input class="si" style="flex:1;min-width:120px" placeholder="名前・スキルで検索..." oninput="sFilterState.q=this.value;applySFilter()">
+    <input class="si" style="flex:1;min-width:120px" placeholder="名前・スキルで検索..." oninput="sFilterState.q=this.value;sFilterState.id=0;applySFilter()">
     <select class="si" style="width:100px" onchange="sFilterState.remote=this.value;applySFilter()">
       <option value="">希望:全て</option><option value="r">リモート希望</option><option value="s">常駐可</option>
     </select>
@@ -673,7 +677,7 @@ function safeText_(s) {
   return String(s).replace(/[<>"'`&\\]/g, function (c) { return { '<': '＜', '>': '＞', '"': '”', "'": '’', '`': '｀', '&': '＆', '\\': '＼' }[c]; });
 }
 var PROJECTS = [], STAFF = [];
-var SCORES = {};   // AI採点結果（key: "案件ID_要員ID" → {s:スコア, r:理由}）深夜バッチが生成
+var SCORES = {};   // AI採点結果（key: "案件ID_要員ID" → {s:スコア, r:理由}）登録の約1分後（即時採点）と深夜2時にGASが生成
 var BPS = [];      // BPリスト（要員を出せる取引先。GASの buildBPList() が生成）
 var SENT = {};     // BP配信ログ（key: "案件ID_BP名" → 配信日）
 var _pendP = [], _pendS = [], _pendSFiles = [], _pendSUrls = [];
@@ -732,6 +736,7 @@ function getSt(type, id) {
 function setSt(type, id, val) {
   var rec = findRec_(type, id);
   if (rec) rec.status = val;
+  propIdx_ = null;
   setLocalSt(type, id, val); // 通信失敗時の保険としてローカルにも保持
   saveStatus(type, id, val); // スプレッドシートに反映（失敗してもUIはブロックしない）
 }
@@ -741,7 +746,10 @@ function saveStatus(type, id, val) {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ type: 'status', target: type, id: id, status: val })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (d && d.success === false && !d.authError) alert('状態の保存に失敗しました：' + (d.error || '') + '\n他の人の画面には反映されていません。');
   }).catch(function() {
+    alert('状態の保存に失敗しました。他の人の画面には反映されていません。通信を確認して、もう一度変更してください。');
     // 通信失敗時：ローカルには保存済みなので画面上は反映されるが、他端末には伝わらない旨をコンソールに残す
     console.warn('ステータスのサーバー保存に失敗しました（' + type + '#' + id + ' -> ' + val + '）。GAS側にtype=statusのハンドラが必要です。');
   });
@@ -833,10 +841,11 @@ function loadData() {
       PROJECTS = sanitizeSkills((d.projects && d.projects.length) ? d.projects : SAMPLE_P);
       STAFF    = sanitizeSkills((d.staff    && d.staff.length)    ? d.staff    : SAMPLE_S);
       SCORES   = d.scores || {};
+      propIdx_ = null;
       BPS      = d.bps || [];
       SENT     = d.sent || {};
       done();
-    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; done(); });
+    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; propIdx_ = null; done(); });
   } else { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); done(); }
 }
 function updateStats() {
@@ -1180,6 +1189,8 @@ function setProp(pid, sid, status, silent) {
   if (!SCORES[k]) SCORES[k] = { s: 0, r: '' };
   SCORES[k].st = status;
   SCORES[k].sd = (status === '未提案') ? '' : new Date().toLocaleDateString('ja-JP');
+  if (ME && ME.name) SCORES[k].by = ME.name;   // 担当の印をすぐ出す（提案メール生成で自動的に「提案中」になったときも含む）
+  propIdx_ = null;
   if (!GAS_URL) return;
 
   if (propSaveTimers_[k]) clearTimeout(propSaveTimers_[k]);
@@ -1275,7 +1286,61 @@ function propInner_(pid, sid) {
   return '<select class="propbtn propsel" style="background:' + s.bg + ';color:' + s.fg + '" '
     + 'data-pid="' + pid + '" data-sid="' + sid + '" title="' + tip.replace(/"/g, '&quot;') + '" '
     + 'onclick="event.stopPropagation()" onchange="event.stopPropagation();changeProp(this)">' + opts + '</select>'
-    + propDateChip_(pid, sid);
+    + propDateChip_(pid, sid) + propOwnerChip_(pid, sid);
+}
+
+// ===========================================================================
+// ★2026/12/24：担当者の印（誰が動いているかを、LINEを検索しなくても分かるようにする）
+//   ・提案状況を最後に変えた人（GASが返す by）を、ボタンの横に出す
+//   ・ホットマッチは「未提案のみ」が初期表示なので、組み合わせの印だけでは気づけない。
+//     「同じ案件に別の要員を提案済み」「同じ要員を別の案件に提案済み」も一緒に出す
+// ===========================================================================
+function propOwnerChip_(pid, sid) {
+  if (getProp(pid, sid) === '未提案') return '';
+  var v = SCORES[pid + '_' + sid];
+  return '<span class="propown" title="最後に提案状況を変えた人">👤 ' + (v && v.by ? bpcEsc_(v.by) : '担当の記録なし') + '</span>';
+}
+var PROP_ACTIVE = { '提案中':1, '面談調整中':1, '面談済み':1, '成約':1 };
+var propIdx_ = null;   // 動いている提案の一覧（案件別・要員別）。提案状況が変わったら作り直す
+function getPropIdx_() {
+  if (propIdx_) return propIdx_;
+  var idx = { p: {}, s: {}, by: {} };
+  Object.keys(SCORES).forEach(function(k) {
+    var v = SCORES[k];
+    if (!v || !v.st || v.st === '未提案') return;
+    if (v.by) idx.by[v.by] = true;
+    if (!PROP_ACTIVE[v.st]) return;
+    var a = k.split('_'), pid = Number(a[0]), sid = Number(a[1]);
+    // 担当の記録がない「成約」は、以前のボタンの押し間違いで残ったもの（2026/8〜10）なので出さない
+    if (v.st === '成約' && !v.by) return;
+    // 案件か要員が「終了」なら、もう動いていないので出さない（成約は残す）
+    if (v.st !== '成約' && (getSt('project', pid) === 'closed' || getSt('staff', sid) === 'closed')) return;
+    var o = { pid: pid, sid: sid, st: v.st, by: v.by || '' };
+    (idx.p[pid] = idx.p[pid] || []).push(o);
+    (idx.s[sid] = idx.s[sid] || []).push(o);
+  });
+  propIdx_ = idx;
+  return idx;
+}
+function propActInner_(pid, sid, full) {
+  var idx = getPropIdx_();
+  var line = function(list, head, unit, nameOf) {
+    if (!list.length) return '';
+    var max = full ? 10 : 2;
+    var t = list.slice(0, max).map(function(o) {
+      var d = parseDate_(getPropDate(o.pid, o.sid));
+      return (full ? bpcEsc_(nameOf(o)) + '：' : '') + o.st + '・' + bpcEsc_(o.by || '担当の記録なし') + (d ? ' ' + (d.getMonth() + 1) + '/' + d.getDate() : '');
+    }).join(full ? '<br>' : '、');
+    if (list.length > max) t += (full ? '<br>' : '、') + 'ほか' + (list.length - max) + unit;
+    return '<div class="actline"><strong>' + head + list.length + unit + '</strong>' + (full ? '<br>' + t : '（' + t + '）') + '</div>';
+  };
+  return line((idx.p[pid] || []).filter(function(o) { return o.sid !== sid; }), 'この案件に別の要員を提案済み ', '名',
+      function(o) { var x = findRec_('staff', o.sid); return '要員No.' + o.sid + ' ' + (x ? x.name : ''); })
+    + line((idx.s[sid] || []).filter(function(o) { return o.pid !== pid; }), 'この要員を別の案件に提案済み ', '件',
+      function(o) { var x = findRec_('project', o.pid); return '案件No.' + o.pid + ' ' + (x ? x.name : ''); });
+}
+function propAct_(pid, sid, full) {
+  return '<div class="actwrap" data-pid="' + pid + '" data-sid="' + sid + '" data-full="' + (full ? '1' : '') + '">' + propActInner_(pid, sid, full) + '</div>';
 }
 
 // 一覧から選んだ提案状況を保存する（保存の仕組みは setProp のまま：最後に選んだ値だけを送る）
@@ -1286,7 +1351,6 @@ function changeProp(sel) {
     refreshProp_(pid, sid);
     return;
   }
-  if (ME && ME.name) { var k = pid + '_' + sid; if (!SCORES[k]) SCORES[k] = { s: 0, r: '' }; SCORES[k].by = ME.name; }
   setProp(pid, sid, next);
   refreshProp_(pid, sid);
 }
@@ -1302,6 +1366,12 @@ function propBtn_(pid, sid) {
 function refreshProp_(pid, sid) {
   var nodes = document.querySelectorAll('.propwrap[data-pp="' + pid + '_' + sid + '"]');
   for (var i = 0; i < nodes.length; i++) nodes[i].innerHTML = propInner_(pid, sid);
+  // 同じ案件・同じ要員の別カードに出ている「提案済み」の行も描き直す
+  var acts = document.querySelectorAll('.actwrap');
+  for (var j = 0; j < acts.length; j++) {
+    var ap = Number(acts[j].dataset.pid), as = Number(acts[j].dataset.sid);
+    if (ap === pid || as === sid) acts[j].innerHTML = propActInner_(ap, as, !!acts[j].dataset.full);
+  }
 }
 
 function cycleProp(btn) {
@@ -1553,7 +1623,7 @@ function uploadSheet(staffId, inputEl) {
       body: JSON.stringify({ type:'upload', staffId:staffId, staffName:s.name, source:s.source,
         filename:f.name, mimeType:f.type, dataB64:String(rd.result).split(',')[1] })
     }).then(function(r) { return r.json(); }).then(function(d) {
-      if (d.success && d.url) { s.sheet_url = d.url; applySFilter(); alert('スキルシートをDriveに保存しました'); }
+      if (d.success && d.url) { s.sheet_url = d.url; applySFilter(); refreshSheet_(staffId); alert('スキルシートをDriveに保存しました'); }
       else { alert('保存に失敗しました: ' + (d.error || '不明')); if (lbl) lbl.textContent = '📎 ファイルを添付'; }
     }).catch(function(e) { alert('保存に失敗: ' + e); if (lbl) lbl.textContent = '📎 ファイルを添付'; });
   };
@@ -1572,9 +1642,100 @@ function linkSheet(staffId) {
   fetch(GAS_URL, { method:'POST', headers:{'Content-Type':'text/plain'},
     body: JSON.stringify({ type:'sheeturl', staffId:staffId, url:url })
   }).then(function(r) { return r.json(); }).then(function(d) {
-    if (d.success) { s.sheet_url = url; applySFilter(); alert(url ? 'スキルシートのURLを登録しました' : 'URLを削除しました'); }
+    if (d.success) { s.sheet_url = url; applySFilter(); refreshSheet_(staffId); alert(url ? 'スキルシートのURLを登録しました' : 'URLを削除しました'); }
     else alert('保存に失敗しました: ' + (d.error || '不明'));
   }).catch(function(e) { alert('保存に失敗: ' + e); });
+}
+
+// ★2026/12/24：ホットマッチのカード・詳細から、スキルシートを直接開く／ダウンロードする
+//   Googleドライブ以外のリンクは、ダウンロード用のURLを作れないので「開く」だけ出す
+function sheetDlUrl_(url) {
+  var u = String(url || ''), m;
+  if ((m = u.match(/^https:\/\/docs\.google\.com\/(spreadsheets|document)\/(?:u\/\d+\/)?d\/([\w-]{20,})/)) && !/[?&]rtpof=true/.test(u)) {
+    return 'https://docs.google.com/' + m[1] + '/d/' + m[2] + '/export?format=' + (m[1] === 'spreadsheets' ? 'xlsx' : 'docx');
+  }
+  if ((m = u.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file|spreadsheets|document)\/(?:u\/\d+\/)?d\/([\w-]{20,})/))
+   || (m = u.match(/^https:\/\/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]{20,})/))) {
+    return 'https://drive.google.com/uc?export=download&id=' + m[1];
+  }
+  return '';
+}
+function sheetQuickInner_(s) {
+  var u = String(s.sheet_url || '');
+  if (!/^https?:\/\//.test(u)) return '<span style="font-size:11px;color:#D97706;font-weight:700">スキルシート未登録</span>';
+  var dl = sheetDlUrl_(u);
+  var st = 'font-size:11px;color:#0F9D6E;font-weight:700;text-decoration:none';
+  return '<a href="' + bpcEsc_(u) + '" target="_blank" rel="noopener" style="' + st + '">📄 スキルシートを開く</a>'
+    + (dl ? '<a href="' + bpcEsc_(dl) + '" target="_blank" rel="noopener" style="' + st + '">⬇ ダウンロード</a>' : '');
+}
+function sheetQuick_(s) {
+  return '<div class="shq" data-sid="' + s.id + '" onclick="event.stopPropagation()" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:6px">' + sheetQuickInner_(s) + '</div>';
+}
+function refreshSheet_(sid) {
+  var s = findRec_('staff', sid); if (!s) return;
+  var a = document.querySelectorAll('.shq[data-sid="' + sid + '"]');
+  for (var i = 0; i < a.length; i++) a[i].innerHTML = sheetQuickInner_(s);
+}
+// 案件名を押したら、案件一覧でその案件だけを表示する
+function gotoProj_(pid) {
+  closeDetModal();
+  pFilterState = { id: pid, q: 'No.' + pid, remote: '', status: '', fresh: '', sort: pFilterState.sort };
+  gotoList_('projs', pFilterState.q);
+  applyPFilter();
+}
+function gotoList_(tab, q) {
+  var bar = document.querySelector('#tab-' + tab + ' .lbar');
+  bar.querySelector('input').value = q;
+  var sel = bar.querySelectorAll('select');
+  for (var i = 0; i < 3; i++) sel[i].value = '';   // 絞り込みを外す（4つ目の並び順は残す）
+  doTab(document.querySelector('.tab[data-tab="' + tab + '"]'));
+  window.scrollTo(0, 0);
+}
+// 詳細画面から、案件・要員の状態（募集中／提案中／終了）を変える
+function stSelect_(type, id) {
+  var cur = getSt(type, id);
+  return '<select class="stbtn ' + stCls2(cur) + '" onchange="changeStDet_(this,\'' + type + '\',' + id + ')">'
+    + ['active', 'proposing', 'closed'].map(function(v) { return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + stLbl(v) + '</option>'; }).join('')
+    + '</select>';
+}
+function changeStDet_(sel, type, id) {
+  var what = type === 'project' ? '案件' : '要員', rec = findRec_(type, id);
+  if (sel.value === 'closed' && !confirm(what + 'No.' + id + '「' + (rec ? rec.name : '') + '」を終了にしますか？\n全員の画面でマッチの対象から外れます（あとで募集中に戻せます）。')) {
+    sel.value = getSt(type, id);
+    return;
+  }
+  setSt(type, id, sel.value);
+  var v = sel.value, closed = (v === 'closed');
+  sel.className = 'stbtn ' + stCls2(v);
+  // 後ろに出ているカードへ反映する（全体を描き直すと数秒固まるので、該当するカードだけ直す）
+  var btns = document.querySelectorAll('button.stbtn[data-type="' + type + '"][data-id="' + id + '"]');
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].textContent = stLbl(v);
+    btns[i].className = 'stbtn ' + stCls2(v);
+    var card = btns[i].closest('.card,.sc');
+    if (card) card.style.opacity = closed ? '0.4' : '';
+  }
+  // ホットマッチ：案件か要員が終了になったカードは隠す（募集中に戻せばまた出る）
+  var hots = document.querySelectorAll('#hotgrid .card');
+  for (var j = 0; j < hots.length; j++) {
+    var hp = Number(hots[j].dataset.pid), hs = Number(hots[j].dataset.sid);
+    if ((type === 'project' ? hp : hs) !== id) continue;
+    hots[j].style.display = (getSt('project', hp) === 'closed' || getSt('staff', hs) === 'closed') ? 'none' : '';
+  }
+  var acts = document.querySelectorAll('.actwrap');
+  for (var n = 0; n < acts.length; n++) {
+    acts[n].innerHTML = propActInner_(Number(acts[n].dataset.pid), Number(acts[n].dataset.sid), !!acts[n].dataset.full);
+  }
+}
+// 要員名を押したら、要員一覧でその人だけを表示する（ホットマッチの絞り込みはそのまま残る）
+function gotoStaff_(sid) {
+  closeDetModal();
+  sFilterState = { id: sid, q: 'No.' + sid, remote: '', status: '', fresh: '', sort: sFilterState.sort };
+  gotoList_('staffs', sFilterState.q);
+  applySFilter();
+}
+function staffLink_(s) {
+  return '<button class="stafflink" title="要員一覧でこの人を表示" onclick="event.stopPropagation();gotoStaff_(' + s.id + ')">' + s.name + '</button>';
 }
 
 // 要員カードのスキルシート欄
@@ -1835,13 +1996,39 @@ function mkCard(r, i, sId, pId, isMatch) {
 // 🔥 ホットマッチ：全案件 × 全要員を横断し、スコアの高い組み合わせを抽出
 //   単価オーバーでも提案が通ることがあるため、除外はせず「色分け＋並べ替え」で見せる
 // ===========================================================================
-var hotState = { min: 65, q: '', src: '', unit: '', prop: '未提案', sort: 'priority', limit: 60 };
+var hotState = { min: 65, q: '', src: '', unit: '', prop: '未提案', by: '', sort: 'priority', limit: 60 };
+
+// 担当を選んだら、その人が提案状況を付けた組み合わせだけを出す
+//   未提案には担当がいないので、「未提案のみ」のままなら「全て」に切り替える（全員に戻したら元に戻す）
+function setHotBy_(v) {
+  if (v && hotState.prop === '未提案') { hotState.prop = ''; hotState.propAuto = true; }
+  else if (!v && hotState.propAuto) { if (hotState.prop === '') hotState.prop = '未提案'; hotState.propAuto = false; }
+  hotState.by = v;
+  document.getElementById('hotprop').value = hotState.prop;
+  renderHot();
+}
+function renderHotBy_() {
+  var sel = document.getElementById('hotby');
+  var me = (ME && ME.name) || '';
+  var names = Object.keys(getPropIdx_().by).filter(function(n) { return n !== me; }).sort();
+  if (hotState.by && hotState.by !== me && names.indexOf(hotState.by) < 0) names.push(hotState.by);
+  if (me) names.unshift(me);
+  sel.innerHTML = '<option value="">担当：全員</option>' + names.map(function(n) {
+    return '<option value="' + bpcEsc_(n) + '">担当：' + (n === me ? '自分（' + bpcEsc_(n) + '）' : bpcEsc_(n)) + '</option>';
+  }).join('');
+  sel.value = hotState.by;
+}
+function isHotBy_(pid, sid) {
+  var v = SCORES[pid + '_' + sid];
+  return !!v && v.by === hotState.by && getProp(pid, sid) !== '未提案';
+}
 
 function renderHot() {
   var grid = document.getElementById('hotgrid');
   var info = document.getElementById('hotinfo');
   var sum  = document.getElementById('hotsum');
   if (!grid) return;
+  renderHotBy_();
   if (!PROJECTS.length || !STAFF.length) { grid.innerHTML = '<div class="empty">データがありません</div>'; return; }
 
   var ps = PROJECTS.filter(function(p) { return getSt('project', p.id) !== 'closed'; });
@@ -1853,16 +2040,18 @@ function renderHot() {
       if (sameCompany_(s, p)) return;   // 同じ会社どうしはマッチ対象外
       var r = getScore(s, p);
       if (r.src === 'ai') aiCnt++;
-      if (r.total < hotState.min) return;
+      var low = r.total < hotState.min;
+      if (low && !(hotState.by && isHotBy_(p.id, s.id))) return;   // 担当を選んだときは点数に関係なく出す
       var d = unitDiff_(s, p), uc = unitClass_(d);
-      all.push({ p: p, s: s, r: r, d: d, uc: uc, pri: calcPriority(s, p, r) });
+      all.push({ low: low, p: p, s: s, r: r, d: d, uc: uc, pri: calcPriority(s, p, r) });
     });
   });
 
   // 単価区分ごとの件数（フィルタ前の全体像を常に見せる）
   var seg = { fit:0, nego:0, talk:0, over:0, unknown:0 };
   var pr = { '未提案':0, '提案中':0, '面談調整中':0, '面談済み':0, '成約':0, '見送り':0, '単価NG':0 };
-  all.forEach(function(x) { seg[x.uc]++; pr[getProp(x.p.id, x.s.id)]++; });
+  var cnt = 0;   // 点数の条件を満たす件数（担当で出した点数未満の分は数えない）
+  all.forEach(function(x) { if (x.low) return; cnt++; seg[x.uc]++; pr[getProp(x.p.id, x.s.id)]++; });
   sum.innerHTML =
       '<span style="background:#E8F7F2;color:#0F7A57">● 単価内 ' + seg.fit + '</span>'
     + '<span style="background:#FEF3C7;color:#B45309">● 交渉圏 ' + seg.nego + '</span>'
@@ -1874,6 +2063,7 @@ function renderHot() {
 
   // 絞り込み
   var list = all.filter(function(x) {
+    if (hotState.by && !isHotBy_(x.p.id, x.s.id)) return false;
     if (hotState.prop && getProp(x.p.id, x.s.id) !== hotState.prop) return false;
     if (hotState.src && x.r.src !== hotState.src) return false;
     if (hotState.unit === 'fit'     && x.uc !== 'fit') return false;
@@ -1916,10 +2106,10 @@ function renderHot() {
 
   var total = ps.length * ss.length;
   info.innerHTML = '有効案件 <strong>' + ps.length + '</strong>件 × 有効要員 <strong>' + ss.length + '</strong>名 = '
-    + total.toLocaleString() + 'ペア中、<strong>' + hotState.min + '点以上：' + all.length + '件</strong>'
-    + (list.length !== all.length ? '（絞り込み後 <strong>' + list.length + '件</strong>）' : '')
+    + total.toLocaleString() + 'ペア中、<strong>' + hotState.min + '点以上：' + cnt + '件</strong>'
+    + (list.length !== cnt || hotState.by ? '（絞り込み後 <strong>' + list.length + '件</strong>）' : '')
     + ' ／ AI採点済 ' + aiCnt.toLocaleString() + 'ペア'
-    + '<div style="margin-top:3px;font-size:11px;color:#9CA3AF">※単価オーバーでも提案が通る場合があるため、初期状態では除外していません</div>';
+    + '<div style="margin-top:3px;font-size:11px;color:#9CA3AF">' + (hotState.by ? '※担当を選んでいる間は、その人の分をマッチ度に関係なく表示します' : '※単価オーバーでも提案が通る場合があるため、初期状態では除外していません') + '</div>';
 
   var shown = list.slice(0, hotState.limit);
   if (!shown.length) { grid.innerHTML = '<div class="empty">条件に合う組み合わせがありません。マッチ度や単価の条件を緩めてください。</div>'; return; }
@@ -1938,14 +2128,16 @@ function renderHot() {
     if (mustAll.length) tags += '<div style="width:100%;display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:4px"><span class="sklbl must">必須</span>' + mustAll.slice(0, 8).join('') + more_(mustAll.length - 8) + '</div>';
     if (prefAll.length) tags += '<div style="width:100%;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="sklbl pref">尚可</span>' + prefAll.slice(0, 6).join('') + more_(prefAll.length - 6) + '</div>';
     var pc = priColor_(x.pri.score);
-    var h = '<div class="card" style="cursor:pointer;border-left:4px solid ' + pc + '" onclick="openDet(' + x.s.id + ',' + x.p.id + ',true)">';
+    var h = '<div class="card" style="cursor:pointer;border-left:4px solid ' + pc + '" data-pid="' + x.p.id + '" data-sid="' + x.s.id + '" onclick="openDet(' + x.s.id + ',' + x.p.id + ',true)">';
     h += '<div class="ct"><div style="font-size:12px;color:#6B7280;font-weight:700">#' + (i+1) + '</div>';
     h += '<div style="text-align:right">'
        + '<div style="font-size:10px;color:#9CA3AF;line-height:1">提案優先度</div>'
        + '<div style="font-size:24px;font-weight:800;color:' + pc + ';line-height:1.1">' + x.pri.score + '</div>'
        + '<div style="font-size:10px;color:' + col + ';font-weight:700">マッチ ' + r.total + '点</div></div></div>';
     h += '<div style="font-size:13px;font-weight:700;line-height:1.4;margin-bottom:2px">' + x.p.name + '</div>';
-    h += '<div style="font-size:12px;color:#6B7280;margin-bottom:6px">⇔ <strong style="color:#7C3AED">' + x.s.name + '</strong>（' + x.s.source + '）</div>';
+    h += '<div style="font-size:12px;color:#6B7280;margin-bottom:6px">⇔ ' + staffLink_(x.s) + '（' + x.s.source + '）</div>';
+    h += sheetQuick_(x.s);
+    h += propAct_(x.p.id, x.s.id, false);
     h += '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">' + priChips_(x.pri) + '</div>';
     h += '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;align-items:center">' + unitBadge_(x.s, x.p) + srcBadge_(r) + propBtn_(x.p.id, x.s.id) + '</div>';
     if (r.src === 'ai' && r.reason) h += '<div style="font-size:11px;color:#4B5563;background:#F7F8FA;border-radius:6px;padding:6px;margin-bottom:6px">' + r.reason + '</div>';
@@ -2091,7 +2283,7 @@ function matchesQ(x, q) {
 function applyPFilter() {
   var fs = pFilterState;
   var list = PROJECTS.filter(function(p) {
-    if (!matchesQ(p, fs.q)) return false;
+    if (fs.id ? p.id !== fs.id : !matchesQ(p, fs.q)) return false;   // id：ほかの画面から1件だけを指定して開いたとき
     if (fs.remote) {
       // ハイブリッド（一部リモート・週N出社）は「リモート可」「常駐」のどちらにも表示する
       var wm = workMode_(p.remote);
@@ -2110,7 +2302,7 @@ function applyPFilter() {
 function applySFilter() {
   var fs = sFilterState;
   var list = STAFF.filter(function(s) {
-    if (!matchesQ(s, fs.q)) return false;
+    if (fs.id ? s.id !== fs.id : !matchesQ(s, fs.q)) return false;   // id：ほかの画面から1件だけを指定して開いたとき
     if (fs.remote) {
       if (fs.remote === 'r' && !s.remote) return false;
       if (fs.remote === 's' && s.remote) return false;
@@ -2392,11 +2584,12 @@ function openDet(sId, pId, isMatch) {
        + '<div style="font-size:11px;color:#6366F1;margin-top:3px">（ルールベース参考値: ' + sc.ruleTotal + '点。下の内訳はルールベースの計算です）</div></div>';
   } else {
     h += '<div style="background:#F3F4F6;border-radius:8px;padding:8px;margin-bottom:10px;font-size:11px;color:#6B7280">'
-       + 'この組み合わせはまだAI採点されていません（ルールベースのスコアです）。深夜バッチで自動的に精査されます。</div>';
+       + 'この組み合わせはまだAI採点されていません（ルールベースのスコアです）。登録の約1分後から順番に自動採点されます（件数が多い日は翌日になることがあります）。「再読込」を押すと、採点済みの点数が反映されます。</div>';
   }
   h += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">'
      + '<span style="font-size:12px;color:#6B7280">提案状況</span>' + propBtn_(p.id, s.id)
      + '<span style="font-size:11px;color:#9CA3AF">一覧から選んで変更（成約は確認あり）</span></div>';
+  h += propAct_(p.id, s.id, true);
   h += '<div class="ssum">';
   h += '<div class="sblk"><div class="sblkv" style="color:'+col+'">' + sc.total + '</div><div class="sblkl">総合/100</div></div>';
   h += '<div class="sblk"><div class="sblkv" style="color:#0F9D6E">' + sc.skillPts + '</div><div class="sblkl">スキル/50</div></div>';
@@ -2448,7 +2641,9 @@ function openDet(sId, pId, isMatch) {
        + '</div>';
   }
   h += '<div class="dsec"><div class="dsh">要員情報</div>';
-  h += '<div class="drow"><span class="dlbl">氏名</span><span class="dval">' + s.name + '</span></div>';
+  h += '<div class="drow"><span class="dlbl">氏名</span><span class="dval">' + staffLink_(s) + '</span></div>';
+  h += '<div class="drow"><span class="dlbl">状態</span><span class="dval">' + stSelect_('staff', s.id) + '</span></div>';
+  h += '<div class="drow"><span class="dlbl">スキルシート</span><span class="dval">' + sheetQuick_(s) + '</span></div>';
   h += '<div class="drow"><span class="dlbl">所在地</span><span class="dval">' + (s.location||'不明') + '</span></div>';
   h += '<div class="drow"><span class="dlbl">希望単価</span><span class="dval">' + (s.unit_min_unknown ? '要相談' : s.unit_min + '万〜') + '</span></div>';
   h += '<div class="drow"><span class="dlbl">稼働開始</span><span class="dval">' + s.start + '</span></div>';
@@ -2461,7 +2656,8 @@ function openDet(sId, pId, isMatch) {
   }
   h += '</div>';
   h += '<div class="dsec"><div class="dsh">案件情報</div>';
-  h += '<div class="drow"><span class="dlbl">案件名</span><span class="dval">' + p.name + '</span></div>';
+  h += '<div class="drow"><span class="dlbl">案件名</span><span class="dval"><button class="stafflink" title="案件一覧でこの案件を表示" onclick="gotoProj_(' + p.id + ')">' + p.name + '</button></span></div>';
+  h += '<div class="drow"><span class="dlbl">状態</span><span class="dval">' + stSelect_('project', p.id) + '</span></div>';
   h += '<div class="drow"><span class="dlbl">単価</span><span class="dval">' + p.unit + '</span></div>';
   h += '<div class="drow"><span class="dlbl">稼働開始</span><span class="dval">' + p.start + '</span></div>';
   h += '<div class="drow"><span class="dlbl">勤務形態</span><span class="dval">' + p.remote + (p.location?'（'+p.location+'）':'') + '</span></div>';
@@ -3001,7 +3197,7 @@ function confirmAdd() {
       + (dupP ? '\n同じBPからの再配信のため追加せず、元の案件の登録日を今日に更新しました ' + dupP + '件：' + dupNames.slice(0, 5).join('、') + (dupP > 5 ? ' ほか' : '') : '')
       + (failNames.length ? '\n⚠ 通信エラーで保存できなかった案件 ' + failNames.length + '件：' + failNames.slice(0, 5).join('、') + '（貼り付け直してください）' : '')
       + (upSheets ? '\nスキルシート ' + upSheets + '件をGoogle Driveに保存しました' : '')
-      + '\n※マッチ度はすぐルールベースで表示されます。AIによる精査は深夜2時に自動実行され、翌朝スコアが更新されます。';
+      + '\n※マッチ度はすぐルールベースで表示されます。AIの採点は登録の約1分後に自動で始まります（件数が多いと十数分以上、1日の上限を超えた分は翌日になります）。少し待ってから「再読込」を押すと反映されます。';
     document.getElementById('allta').value = ''; _pendP = []; _pendS = []; _pendSFiles = []; _pendSUrls = [];
     if (needSync && GAS_URL) { rs.textContent += '\n（案件の番号を正しく合わせるため、最新データを読み直しています）'; loadData(); }
   }
