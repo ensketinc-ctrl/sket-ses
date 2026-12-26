@@ -1009,7 +1009,7 @@ function startMonth_(str) {
   var m2 = s.match(/(\d{1,2})\s*月/);
   if (m2) {
     var d = parseInt(m2[1],10) - 1 - now.getMonth();
-    return d < -6 ? d + 12 : d; // 年跨ぎ補正
+    return d < -6 ? d + 12 : d > 6 ? d - 12 : d; // 年跨ぎ補正（1月に見た「12月〜」は去年＝もう始められる）
   }
   return null;
 }
