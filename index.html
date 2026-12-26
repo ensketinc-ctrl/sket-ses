@@ -44,6 +44,7 @@ body{background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#1A
 .stag{font-size:11px;padding:3px 8px;border-radius:20px;font-weight:500}
 .stag.hit{background:#E8F7F2;color:#0F9D6E}
 .stag.part{background:#FFFBEB;color:#D97706}
+.stag.text{background:#EFF6FF;color:#1D4ED8}.dtag.text{background:#EFF6FF;color:#1D4ED8}
 .stag.miss{background:#F7F8FA;color:#6B7280;border:1px solid #E4E6EA}
 .stag.neu{background:#fff;color:#6B7280;border:1px dashed #D1D5DB}
 .srcb{font-size:10px;padding:2px 7px;border-radius:20px;font-weight:700;letter-spacing:.3px}
@@ -1151,6 +1152,69 @@ function getScore(s, p) {
   }
   return r;
 }
+
+// ===========================================================================
+// 必須スキルの充足率（2026/12/26）
+//   ✓ 登録スキルにある ／ ○ 登録スキルにはないが、要員の原文に書かれている ／ △ 同系統 ／ ✕ どちらにも見当たらない
+//   ✓と○を「確認できた」と数える。✕と△は「不足」ではなく「登録情報では確認できない」なので、スキルシートで確かめてもらう
+//   （要員の登録スキルは5個ほどしかなく、登録だけで計算すると実際より低く出るため）。点数・並び順には使わない
+// ===========================================================================
+var MUST_OK_RATE = 0.8;   // 見送りの目安（必須8割）
+var SKILL_RE_ = {};
+function skillRe_(sk) {
+  if (SKILL_RE_.hasOwnProperty(sk)) return SKILL_RE_[sk];
+  var k = normSkill_(sk), raw = String(sk || '').normalize('NFKC').toLowerCase().trim(), ws = [raw];
+  // 別の書き方も探す（「Spring」だけの記載を「Spring Boot」とみなさない、「Vue.js」の js を JavaScript とみなさない）
+  if (/^[a-z0-9]/.test(k) && !/^spring\s*boot$/.test(raw)) {
+    ws.push(k);
+    Object.keys(SKILL_ALIASES).forEach(function(a) { if (SKILL_ALIASES[a] === k && a !== 'js' && a !== 'springboot') ws.push(a); });
+  }
+  // 「設計」「事務」のような短い日本語は、関係のない文でも当たるので原文からは探さない
+  ws = ws.filter(function(w, i) { return ws.indexOf(w) === i && (w.length >= 4 || /^[a-z0-9+#.\/ ]+$/.test(w)); });
+  var pats = ws.filter(function(w) { return w.length > 1; }).map(function(w) {
+    return w.split('').map(function(ch) { return /[\s.\-_]/.test(ch) ? '[\\s.\\-_]*' : ch.replace(/[*+?^${}()|[\]\\\/]/g, '\\$&'); }).join(/^[a-z]{6,}$/.test(w) ? '[\\s.\\-_]*' : '');   // springboot は「Spring Boot」にも当てる
+  });
+  var one = ws.filter(function(w) { return w.length === 1; })[0];   // 「C」「R」は、前後が区切りのときだけ（「C社」などを拾わない）
+  var src = [];
+  if (pats.length) src.push('(?:^|[^a-z0-9+#])(?:' + pats.join('|') + ')(?![a-z0-9+#]|\\s*ad(?![a-z])|\\s*-\\s*wan|\\s*(?:の)?(?:補佐|補助|業務支援|支援)|に代わ' + (k === 'pl' ? '|\\s*\\/\\s*(?:sql|pgsql|i(?![a-z]))' : '') + ')');
+  if (one) src.push('(?:^|[\\s、,\\/・(:|])' + one + '(?=言語|[\\s、,\\/・)|]|$)');
+  return (SKILL_RE_[sk] = src.length ? new RegExp(src.join('|'), 'g') : null);
+}
+// 要員の原文にスキルが書かれているか。迷うものは数えない（数え漏れても「確認」に回るだけなので安全）
+//   ・スキルシートなどのURLは除く（「…&sd=true」を SAP の SD と読まないように）
+//   ・同じ行に「未経験」「学びたい」「希望」などがある、すぐ後に「なし」などが続くものは数えない
+function inStaffText_(s, sk) {
+  if (s._txt === undefined) {
+    var t = String(s.desc || '').normalize('NFKC').toLowerCase().replace(/https?:\/\/[^\s　]+/g, ' ');
+    s._txt = /[2-9]\s*(人目|名目)|要員\s*[②③]/.test(t) ? '' : t;   // 1つの原文に複数の人が書かれているときは使わない
+  }
+  var re = s._txt ? skillRe_(sk) : null, m;
+  if (!re) return false;
+  re.lastIndex = 0;
+  while ((m = re.exec(s._txt))) {
+    var end = m.index + m[0].length, at = end - 1;   // m[0] の先頭は直前の区切り文字（改行のこともある）なので、行は末尾の文字から求める
+    var from = s._txt.lastIndexOf('\n', at) + 1, to = s._txt.indexOf('\n', end), line = s._txt.slice(from, to < 0 ? undefined : to);
+    if (!/未経験|ありません|ございません|挑戦|学びたい|学習中|勉強中|独学|希望|興味|研修|\bng\b/.test(line)
+        && !/^[^\n、,\/・]{0,8}?(経験なし|経験は?ない|経験無|なし|無し|不可|×|✕)/.test(s._txt.slice(end))
+        && !/サブ$/.test(s._txt.slice(from, m.index + 1))) return true;
+    if (re.lastIndex === m.index) re.lastIndex++;
+  }
+  return false;
+}
+// r：getScore の結果（hit／part／miss）
+function mustCover_(s, r) {
+  var hit = r.hit || [], text = [], part = [], miss = [];
+  (r.part || []).forEach(function(sk) { (inStaffText_(s, sk) ? text : part).push(sk); });
+  (r.miss || []).forEach(function(sk) { (inStaffText_(s, sk) ? text : miss).push(sk); });
+  var all = hit.length + text.length + part.length + miss.length, ok = hit.length + text.length;
+  return { all: all, ok: ok, rate: all ? ok / all : null, hit: hit, text: text, part: part, miss: miss, rest: miss.concat(part) };
+}
+function mustBadge_(c, s) {
+  if (!c.all) return '<div style="width:100%;font-size:11px;color:#6B7280;margin-bottom:4px">必須スキルの登録なし（案件の原文で確認）</div>';
+  var good = c.rate >= MUST_OK_RATE, rest = c.rest.slice(0, 4).join('、') + (c.rest.length > 4 ? ' ほか' + (c.rest.length - 4) : '');
+  return '<div style="width:100%;font-size:11px;line-height:1.5;margin-bottom:4px;padding:4px 8px;border-radius:6px;background:' + (good ? '#E8F7F2;color:#0F7A57' : '#FFFBEB;color:#B45309') + '">'
+    + '<strong>必須 ' + c.ok + '/' + c.all + ' 記載あり（' + Math.floor(c.rate * 100) + '%）</strong>' + (rest ? '　残り：' + rest + (s.sheet_url ? ' をスキルシートで確認' : ' を所属会社に確認') : '') + '</div>';
+}
 function scColor_(t) { return t >= 70 ? '#0F9D6E' : t >= 50 ? '#D97706' : '#6B7280'; }
 
 // ===========================================================================
@@ -2109,22 +2173,25 @@ function renderHot() {
     + total.toLocaleString() + 'ペア中、<strong>' + hotState.min + '点以上：' + cnt + '件</strong>'
     + (list.length !== cnt || hotState.by ? '（絞り込み後 <strong>' + list.length + '件</strong>）' : '')
     + ' ／ AI採点済 ' + aiCnt.toLocaleString() + 'ペア'
-    + '<div style="margin-top:3px;font-size:11px;color:#9CA3AF">' + (hotState.by ? '※担当を選んでいる間は、その人の分をマッチ度に関係なく表示します' : '※単価オーバーでも提案が通る場合があるため、初期状態では除外していません') + '</div>';
+    + '<div style="margin-top:3px;font-size:11px;color:#9CA3AF">' + (hotState.by ? '※担当を選んでいる間は、その人の分をマッチ度に関係なく表示します' : '※単価オーバーでも提案が通る場合があるため、初期状態では除外していません') + '</div>'
+    + '<div style="margin-top:2px;font-size:11px;color:#6B7280">必須スキル：✓登録あり　○要員の原文に記載　△同系統　✕見当たらない（経験年数やレベルは見ていません）</div>';
 
   var shown = list.slice(0, hotState.limit);
   if (!shown.length) { grid.innerHTML = '<div class="empty">条件に合う組み合わせがありません。マッチ度や単価の条件を緩めてください。</div>'; return; }
 
   grid.innerHTML = shown.map(function(x, i) {
     var r = x.r, col = scColor_(r.total);
-    // 必須スキル：✓一致 → △同系統 → ✕不足 の順で最大8個。尚可スキル：✓一致を先に最大6個
-    var mustAll = (r.hit||[]).map(function(sk) { return '<span class="stag hit">✓ ' + sk + '</span>'; })
-      .concat((r.part||[]).map(function(sk) { return '<span class="stag part">△ ' + sk + '</span>'; }))
-      .concat((r.miss||[]).map(function(sk) { return '<span class="stag miss">✕ ' + sk + '</span>'; }));
+    // 必須スキル：✓一致 → ○原文に記載 → △同系統 → ✕見当たらない の順で最大8個。尚可スキル：✓一致を先に最大6個
+    var cv = mustCover_(x.s, r);
+    var mustAll = cv.hit.map(function(sk) { return '<span class="stag hit">✓ ' + sk + '</span>'; })
+      .concat(cv.text.map(function(sk) { return '<span class="stag text">○ ' + sk + '</span>'; }))
+      .concat(cv.part.map(function(sk) { return '<span class="stag part">△ ' + sk + '</span>'; }))
+      .concat(cv.miss.map(function(sk) { return '<span class="stag miss">✕ ' + sk + '</span>'; }));
     var prefList = x.p.skills_pref || [], prefHitL = r.prefHit || [];
     var prefAll = prefList.filter(function(sk) { return prefHitL.indexOf(sk) >= 0; }).map(function(sk) { return '<span class="stag hit">✓ ' + sk + '</span>'; })
       .concat(prefList.filter(function(sk) { return prefHitL.indexOf(sk) < 0; }).map(function(sk) { return '<span class="stag neu">' + sk + '</span>'; }));
     var more_ = function(n) { return n > 0 ? '<span class="stag neu">ほか' + n + '</span>' : ''; };
-    var tags = '';
+    var tags = mustBadge_(cv, x.s);
     if (mustAll.length) tags += '<div style="width:100%;display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:4px"><span class="sklbl must">必須</span>' + mustAll.slice(0, 8).join('') + more_(mustAll.length - 8) + '</div>';
     if (prefAll.length) tags += '<div style="width:100%;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="sklbl pref">尚可</span>' + prefAll.slice(0, 6).join('') + more_(prefAll.length - 6) + '</div>';
     var pc = priColor_(x.pri.score);
@@ -2566,8 +2633,10 @@ function openDet(sId, pId, isMatch) {
   var col = scColor_(sc.total);
   document.getElementById('detttl').textContent = '要員No.' + s.id + ' ' + s.name + ' × 案件No.' + p.id + ' ' + p.name;
 
+  var cv = mustCover_(s, sc);
   var skillTags = (p.skills||[]).map(function(sk) {
     if (sc.hit.indexOf(sk) >= 0)  return '<span class="dtag hit">✓ ' + sk + '</span>';
+    if (cv.text.indexOf(sk) >= 0) return '<span class="dtag text">○ ' + sk + '（要員の原文に記載）</span>';
     if ((sc.part||[]).indexOf(sk) >= 0) return '<span class="dtag part">△ ' + sk + '（同系統の経験あり）</span>';
     return '<span class="dtag miss">✕ ' + sk + '</span>';
   }).join('');
@@ -2665,6 +2734,7 @@ function openDet(sId, pId, isMatch) {
   [['勤務地判定', sc.locNote], ['単価判定', sc.unitNote], ['時期判定', sc.timeNote]].forEach(function(x) {
     if (x[1]) h += '<div class="drow"><span class="dlbl">' + x[0] + '</span><span class="dval" style="color:#D97706">⚠ ' + x[1] + '</span></div>';
   });
+  h += mustBadge_(cv, s);
   h += '<div class="dtags">' + skillTags + '</div>';
   if (prefTags) h += '<div style="font-size:11px;color:#6B7280;margin-top:4px">尚可スキル</div><div class="dtags">' + prefTags + '</div>';
   if (p.desc) {
