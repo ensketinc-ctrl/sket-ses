@@ -1220,11 +1220,22 @@ function inStaffText_(s, sk) {
   }
   return false;
 }
+// 「LAMP」は Linux・Apache・MySQL（MariaDB）・PHP の総称。4つとも登録スキルか原文にあれば「記載あり」とみなす（1つでも欠けたら数えない）
+function hasLamp_(s, sk) {
+  if (normSkill_(sk) !== 'lamp') return false;
+  var reg = {};
+  (s.skills || []).forEach(function(x) { reg[normSkill_(x)] = true; });
+  // 「Apache Tomcat」「Apache Kafka」などは、WebサーバーのApacheとは別の製品なので数えない
+  var t = { desc: String(s.desc || '').normalize('NFKC').replace(/apache[ \-_]*(tomcat|kafka|spark|struts|airflow|hadoop|hive|flink|beam|camel|poi|maven|ant|jmeter|solr|cassandra|superset|iceberg|cordova|activemq|axis|wicket|commons|subversion)(?![a-z])/ig, '') };
+  return [['Linux'], ['Apache'], ['MySQL', 'MariaDB'], ['PHP']].every(function(g) {
+    return g.some(function(x) { return reg[normSkill_(x)] || inStaffText_(t, x); });
+  });
+}
 // r：getScore の結果（hit／part／miss）
 function mustCover_(s, r) {
   var hit = r.hit || [], text = [], part = [], miss = [];
-  (r.part || []).forEach(function(sk) { (inStaffText_(s, sk) ? text : part).push(sk); });
-  (r.miss || []).forEach(function(sk) { (inStaffText_(s, sk) ? text : miss).push(sk); });
+  (r.part || []).forEach(function(sk) { (inStaffText_(s, sk) || hasLamp_(s, sk) ? text : part).push(sk); });
+  (r.miss || []).forEach(function(sk) { (inStaffText_(s, sk) || hasLamp_(s, sk) ? text : miss).push(sk); });
   var all = hit.length + text.length + part.length + miss.length, ok = hit.length + text.length;
   return { all: all, ok: ok, rate: all ? ok / all : null, hit: hit, text: text, part: part, miss: miss, rest: miss.concat(part) };
 }
@@ -2799,7 +2810,7 @@ function openDet(sId, pId, isMatch) {
   var cv = mustCover_(s, sc);
   var skillTags = (p.skills||[]).map(function(sk) {
     if (sc.hit.indexOf(sk) >= 0)  return '<span class="dtag hit">✓ ' + sk + '</span>';
-    if (cv.text.indexOf(sk) >= 0) return '<span class="dtag text">○ ' + sk + '（要員の原文に記載）</span>';
+    if (cv.text.indexOf(sk) >= 0) return '<span class="dtag text">○ ' + sk + (inStaffText_(s, sk) ? '（要員の原文に記載）' : '（Linux・Apache・MySQL・PHPの記載あり）') + '</span>';
     if ((sc.part||[]).indexOf(sk) >= 0) return '<span class="dtag part">△ ' + sk + '（同系統の経験あり）</span>';
     return '<span class="dtag miss">✕ ' + sk + '</span>';
   }).join('');
