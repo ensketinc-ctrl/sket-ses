@@ -75,6 +75,12 @@ body{background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#1A
 .actline{font-size:11px;line-height:1.5;color:#9A3412;background:#FFF7ED;border-radius:6px;padding:4px 8px;margin-bottom:6px}
 .stafflink{color:#7C3AED;font-weight:700;background:none;border:none;padding:0;font-size:inherit;font-family:inherit;cursor:pointer;text-decoration:underline;text-align:left}
 .hotsum{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:#fff;border-bottom:1px solid #E4E6EA}
+.pcnt{padding:8px 14px;background:#fff;border-bottom:1px solid #E4E6EA;font-size:12px;color:#374151}
+.pcnt summary{cursor:pointer}
+.pcnt table{margin-top:6px;border-collapse:collapse}
+.pcnt th,.pcnt td{padding:3px 12px 3px 0;text-align:right;font-weight:400}
+.pcnt th:first-child,.pcnt td:first-child{text-align:left}
+.pcnt th,.pcnt .pcn{color:#6B7280;font-size:11px}
 .hotsum span{font-size:11px;padding:4px 10px;border-radius:20px;font-weight:700}
 .sc-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid #E4E6EA}
 .sc-meta span{font-size:12px;color:#6B7280}.sc-meta strong{color:#1A1D23}
@@ -267,6 +273,7 @@ textarea:focus{outline:none;border-color:#2563EB}
       <option value="30">上位30件</option><option value="60" selected>上位60件</option><option value="150">上位150件</option><option value="9999">全件</option>
     </select>
   </div>
+  <div id="hotcnt"></div>
   <div class="hotsum" id="hotsum"></div>
   <div style="padding:8px 14px;font-size:12px;color:#6B7280;background:#fff;border-bottom:1px solid #E4E6EA" id="hotinfo"></div>
   <div class="lgrid" id="hotgrid"><div class="empty"><span class="spin"></span>計算中</div></div>
@@ -865,12 +872,13 @@ function loadData() {
       PROJECTS = sanitizeSkills((d.projects && d.projects.length) ? d.projects : SAMPLE_P);
       STAFF    = sanitizeSkills((d.staff    && d.staff.length)    ? d.staff    : SAMPLE_S);
       SCORES   = d.scores || {};
+      PLOG     = d.plog || null;
       propIdx_ = null;
       BPS      = d.bps || [];
       SENT     = d.sent || {};
       cmLoad_(d, t0);
       done();
-    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; COMMENTS = {}; cmReady_ = false; propIdx_ = null; done(); });
+    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; COMMENTS = {}; PLOG = null; cmReady_ = false; propIdx_ = null; done(); });
   } else { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); done(); }
 }
 function updateStats() {
@@ -1435,6 +1443,7 @@ function setProp(pid, sid, status, silent) {
   SCORES[k].sd = (status === '未提案') ? '' : new Date().toLocaleDateString('ja-JP');
   if (ME && ME.name) SCORES[k].by = ME.name;   // 担当の印をすぐ出す（提案メール生成で自動的に「提案中」になったときも含む）
   propIdx_ = null;
+  plogSet_(k, status);
   if (!GAS_URL) return;
 
   if (propSaveTimers_[k]) clearTimeout(propSaveTimers_[k]);
@@ -1456,6 +1465,41 @@ function setProp(pid, sid, status, silent) {
         .then(function () { propSaveInflight_--; });
     });
   }, PROP_SAVE_DELAY);
+}
+
+// ===========================================================================
+// ★2026/12/26：提案した数（担当者ごと）
+//   「提案中」に切り替えた組み合わせを、最初に切り替えた日と人で数える（GASが「提案履歴」から返す）
+//   「未提案」に戻した分は数えない。同じ組み合わせは1件
+// ===========================================================================
+var PLOG = null;   // { '案件ID_要員ID': [日付, 人] }。GASが返さないときは null（欄を出さない）
+function ymd_(d) { return d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'); }
+function plogSet_(k, status) {   // 画面で切り替えたとき、読み直さなくても数を合わせる（数え方はGASと同じ）
+  if (!PLOG) return;
+  if (status === '未提案') delete PLOG[k];
+  else if (status === '提案中' && !PLOG[k]) PLOG[k] = [ymd_(new Date()), (ME && ME.name) || ''];
+  renderPlog_();
+}
+function plogCount_(now) {
+  var day = function(n) { return ymd_(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n)); };
+  var t = day(0), w = day(6), m = day(29), by = {}, sum = [0, 0, 0];
+  Object.keys(PLOG || {}).forEach(function(k) {
+    var v = PLOG[k], n = v[1] || '記録なし';
+    if (v[0] < m || v[0] > t) return;
+    var a = by['_' + n] = by['_' + n] || { n: n, c: [0, 0, 0] };
+    [v[0] === t, v[0] >= w, true].forEach(function(ok, i) { if (ok) { a.c[i]++; sum[i]++; } });
+  });
+  return { sum: sum, rows: Object.keys(by).map(function(k) { return by[k]; }).sort(function(a, b) { return a.n < b.n ? -1 : a.n > b.n ? 1 : 0; }) };
+}
+function renderPlog_() {
+  var box = document.getElementById('hotcnt');
+  if (!box) return;
+  if (!PLOG) { box.innerHTML = ''; return; }
+  var old = box.querySelector('details'), c = plogCount_(new Date());
+  box.innerHTML = '<details class="pcnt"' + (old && old.open ? ' open' : '') + '><summary>📨 提案した数　今日 <strong>' + c.sum[0] + '件</strong>　直近7日 ' + c.sum[1] + '件</summary>'
+    + '<table><tr><th>担当</th><th>今日</th><th>7日</th><th>30日</th></tr>'
+    + c.rows.map(function(r) { return '<tr><td>' + bpcEsc_(r.n) + '</td><td>' + r.c.join('</td><td>') + '</td></tr>'; }).join('')
+    + '</table><div class="pcn">「提案中」にした組み合わせの数です（取り消した分は除く）。システムに記録していない提案は入りません。</div></details>';
 }
 
 // 保存待ち・送信中に画面を閉じようとしたら確認を出す（閉じると保存されないことがあるため）
@@ -2129,7 +2173,7 @@ function unitBadge_(s, p) {
 //   ※スキルシートは基本的に揃っている前提のため、判定材料には含めない。
 //
 //   【配点】マッチ度 0〜60 ／ 単価が通るか -35〜+20 ／ 粗利 0〜18
-//           稼働時期 -12〜+10 ／ 自社要員 +8 ／ 案件の鮮度 -8〜+7  （上限100）
+//           稼働時期 -12〜+10 ／ 自社要員 +8 ／ 鮮度（案件・要員それぞれ）-15〜+7  （上限100）
 // ===========================================================================
 function calcPriority(s, p, r) {
   var pts = [], reasons = [];
@@ -2170,14 +2214,23 @@ function calcPriority(s, p, r) {
   // ⑤ 自社要員（+8点）… 粗利がまるごと自社に入る
   if (s.source === 'SKET') { pts.push(8); reasons.push({t:'自社要員', c:'own'}); }
 
-  // ⑥ 案件の鮮度（-8〜+7点）… 古い案件は埋まっている可能性
-  var fr = getFresh(p.date || '');
-  if (fr.cls === 'f1')      pts.push(7);
-  else if (fr.cls === 'f2') pts.push(3);
-  else if (fr.cls === 'f4') { pts.push(-8); reasons.push({t:'案件が古い', c:'talk'}); }
+  // ⑥ 鮮度（案件・要員それぞれ -15〜+7点）… 登録から日がたつと、募集や営業が終わっている可能性が高い
+  //   ★2026/12/26：以前は目印の名前の食い違いで一度も効いていなかった。要員の古さも見るようにした（自社要員は除く）
+  //   ①〜⑤を100点までに収めてから足す（先に足すと、100点を超えた組で差がつかない）
+  var fp = freshPts_(p.date), fs = s.source === 'SKET' ? { v: 0, days: 0 } : freshPts_(s.date);
+  if (fp.v < 0) reasons.push({t:'案件 登録' + fp.days + '日前', c:'talk'});
+  if (fs.v < 0) reasons.push({t:'要員 登録' + fs.days + '日前', c:'talk'});
 
   var total = pts.reduce(function(a, b) { return a + b; }, 0);
-  return { score: Math.max(0, Math.min(100, total)), reasons: reasons };
+  var raw = Math.max(0, Math.min(100, total)) + fp.v + fs.v;   // 並べ替えには、100点で丸める前の値を使う
+  return { score: Math.max(0, Math.min(100, raw)), raw: raw, reasons: reasons };
+}
+// 登録からの日数を点数にする（7日以内 +7、14日以内 +3、21日以内 -8、それより古い -15。日付が読めなければ0）。GASの朝のメールと同じ
+function freshPts_(ds) {
+  var d = regDate_(ds);
+  if (!d) return { v: 0, days: 0 };
+  var days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+  return { v: days <= 7 ? 7 : days <= 14 ? 3 : days <= 21 ? -8 : -15, days: days };
 }
 
 var PRI_CHIP = {
@@ -2289,7 +2342,7 @@ function renderHot() {
   var info = document.getElementById('hotinfo');
   var sum  = document.getElementById('hotsum');
   if (!grid) return;
-  renderHotBy_();
+  renderHotBy_(); renderPlog_();
   if (!PROJECTS.length || !STAFF.length) { grid.innerHTML = '<div class="empty">データがありません</div>'; return; }
 
   var ps = PROJECTS.filter(function(p) { return getSt('project', p.id) !== 'closed'; });
@@ -2346,7 +2399,7 @@ function renderHot() {
   // 並べ替え
   if (hotState.sort === 'priority') {
     list.sort(function(a, b) {
-      if (b.pri.score !== a.pri.score) return b.pri.score - a.pri.score;
+      if (b.pri.raw !== a.pri.raw) return b.pri.raw - a.pri.raw;
       return b.r.total - a.r.total;
     });
   } else if (hotState.sort === 'profit') {
@@ -3523,7 +3576,7 @@ function confirmAdd() {
           return v;
         })})
         .then(function(r) { return r.json(); })
-        .then(function(d) { cb(!!(d && d.success !== false), d && d.id, !!(d && d.duplicate)); }).catch(function() { cb(false); });
+        .then(function(d) { cb(!!(d && d.success !== false), d && d.id, !!(d && d.duplicate), d); }).catch(function() { cb(false); });
     } else { cb(false); }
   };
 
@@ -3644,9 +3697,9 @@ function confirmAdd() {
       var uid = Number(dup.act.slice(3));
       item.skills = cleanSkillArr_(item.skills);
       item.hasRaw = !!item.raw;   // 原文を切り分けられなかったときは、登録済みの原文を残す
-      doSave('staff_refresh', item, function(ok, rid) {
+      doSave('staff_refresh', item, function(ok, rid, _dup, d) {
         if (!ok || Number(rid) !== uid) { /* 返ってきた番号が違うとき（GASが古い版など）も、更新できなかったとみなす */ failS.push(item.name); addNextS(si + 1); return; }
-        upS.push('No.' + uid); needSync = true;
+        upS.push('No.' + uid + (d && d.rescore ? '' : '※')); needSync = true;
         uploadPending(idx, uid, item, function() { addNextS(si + 1); });
       }, uid);
       return;
@@ -3667,7 +3720,7 @@ function confirmAdd() {
     rs.textContent = '追加完了！案件'+addP+'件・要員'+addS+'名をDBに追加しました\n' + msg
       + (dupP ? '\n同じBPからの再配信のため追加せず、元の案件の登録日を今日に更新しました ' + dupP + '件：' + dupNames.slice(0, 5).join('、') + (dupP > 5 ? ' ほか' : '') : '')
       + (failNames.length ? '\n⚠ 通信エラーで保存できなかった案件 ' + failNames.length + '件：' + failNames.slice(0, 5).join('、') + '（貼り付け直してください）' : '')
-      + (upS.length ? '\n登録済みの要員を今回の内容に更新しました ' + upS.length + '名：' + upS.join('、') + '（AIの点数は前のままです）' : '')
+      + (upS.length ? '\n登録済みの要員を今回の内容に更新しました ' + upS.length + '名：' + upS.join('、') + '（AIの点数は約1分後から取り直します。今日すでに採点した分' + (/※/.test(upS.join('')) ? 'と、※の付いた要員' : '') + 'は前のままです）' : '')
       + (skipS ? '\n登録しなかった要員 ' + skipS + '名' : '')
       + (failS.length ? '\n⚠ 更新できなかった要員 ' + failS.length + '名：' + failS.join('、') + '（貼り付け直してください）' : '')
       + (upSheets ? '\nスキルシート ' + upSheets + '件をGoogle Driveに保存しました' : '')
