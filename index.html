@@ -81,6 +81,7 @@ body{background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#1A
 .pcnt th,.pcnt td{padding:3px 12px 3px 0;text-align:right;font-weight:400}
 .pcnt th:first-child,.pcnt td:first-child{text-align:left}
 .pcnt th,.pcnt .pcn{color:#6B7280;font-size:11px}
+#whymodal{z-index:210}
 .whyb{display:block;width:100%;text-align:left;padding:11px 14px;margin-bottom:7px;border:1px solid #E4E6EA;border-radius:9px;background:#fff;font-size:14px;cursor:pointer;color:#1A1D23}
 .whyb small{color:#6B7280;margin-left:6px}
 .whyc{display:inline-block;margin-left:4px;padding:2px 8px;border-radius:20px;font-size:11px;background:#F3F4F6;color:#4B5563;border:none}
@@ -1396,7 +1397,8 @@ function projFree_(d) {
   var ng = false, ok = false, W = '(?:フリーランス|フリー|個人事業主?)';
   String(d || '').normalize('NFKC').split(/\n/).forEach(function(l) {
     l = l.replace(/商流\s*フリー|フリーランス以外/g, '');
-    if (new RegExp(W + '[^。、,/]{0,8}(?:不可|NG|×|✕)', 'i').test(l)) ng = true;
+    var m = l.match(new RegExp(W + '([^。、,/]{0,8}?)(?:不可|NG|×|✕)', 'i'));   // 間に「可」や「外国籍」が入るとき（個人事業主可・外国籍不可）は、別の条件の「不可」
+    if (m && !/可|OK|〇|○|国籍/i.test(m[1])) ng = true;
     else if (new RegExp(W + '[^。]{0,16}(?:可|OK|〇|○|歓迎|相談|いただけます)', 'i').test(l)) ok = true;
   });
   return ng === ok ? null : ng ? 'ng' : 'ok';
@@ -1578,7 +1580,7 @@ function pickWhy_(pid, sid, i, only) {
   if (only) {
     var old = PWHY[k];
     PWHY[k] = [old ? old[0] : ymd_(new Date()), why];
-    fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ type: 'prop_why', pid: pid, sid: sid, why: why }) })
+    if (!propSaveTimers_[k]) (propSaveChain_[k] || Promise.resolve()).then(function() { return fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ type: 'prop_why', pid: pid, sid: sid, why: why }) }); })   // 「見送り」がまだ保存待ちなら、その保存に理由が載る
       .then(function(r) { return r.json(); }).then(function(d) { if (d && d.success === false && !d.authError) throw new Error(d.error || ''); })
       .catch(function(e) { if (old) PWHY[k] = old; else delete PWHY[k]; refreshProp_(pid, sid); renderPlog_(); alert('理由の保存に失敗しました：' + (e && e.message || '')); });
     renderPlog_();
