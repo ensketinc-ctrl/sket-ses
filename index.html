@@ -1348,14 +1348,20 @@ function lagDays_(ps, ss, now, pd, sd) {   // pd・sd は、案件・要員の�
   else e = new Date(d.getFullYear(), d.getMonth() + 1, 0);
   return Math.max(0, Math.round((s - e) / 86400000));
 }
+// 出社はできるが、本来はリモートを希望している・相談しだいの要員（「フルリモート希望（常駐も可能）」「単価◯万であれば出社も相談可」など）
+function wishRemote_(d) {
+  return offLines_(d).some(function(l) { return /フルリモ[^、。\n]{0,8}(希望|優先)|リモート(案件)?(を)?優先|リモート希望だが|常駐も?応?相談|柔軟に対応可|出社も?相談可|であれば[^\n]{0,12}出社/.test(l); });
+}
 function readOffice_(s) {
-  if (s._off === undefined) { s._off = staffOffice_(s.desc); s._offArea = areaOffice_(s.desc); }
+  if (s._off === undefined) { s._off = staffOffice_(s.desc); s._offArea = areaOffice_(s.desc); s._offWish = wishRemote_(s.desc); }
   return s._off;
 }
 // 要員の出社条件の表示。登録の「希望」は2種類にまとめられていて「週2日まで」の人も「常駐可」になるため、原文から読んだ内容を出す
 function officeLbl_(s) {
   var b = readOffice_(s);
   if (s._offArea) return '地域により異なる（原文を確認）';
+  if (s._offWish && b === 5) return 'リモート希望（常駐も相談可）';
+  if (s._offWish && b > 0) return 'リモート希望（週' + b + '日までの出社は相談可）';
   return b === 5 ? '常駐可' : b === 0 ? 'フルリモート希望' : b === 'part' ? 'リモート併用希望' : typeof b === 'number' ? '出社は週' + b + '日まで'
     : s.remote ? 'リモート希望（出社の可否は要確認）' : '出社の可否は要確認';
 }
@@ -2468,6 +2474,7 @@ function pickS(id) {
     + '<option value="15"' + (MATCH_COUNT===15?' selected':'') + '>上位15件</option>'
     + '<option value="30"' + (MATCH_COUNT===30?' selected':'') + '>上位30件</option>'
     + '<option value="999"' + (MATCH_COUNT===999?' selected':'') + '>全件</option></select></div>';
+  h += '<div style="font-size:11px;color:#6B7280;margin-bottom:8px;line-height:1.6">必須スキル：✓登録あり　○要員の原文に記載　△同系統　✕見当たらない。下の棒グラフの点数は、登録スキルだけで計算しています</div>';
   h += '<div class="sc-list">' + res.map(function(r,i) { return mkCard(r,i,s.id,r.p.id,true); }).join('') + '</div>';
   document.getElementById('mres').innerHTML = h;
 }
@@ -2499,6 +2506,7 @@ function pickP(id) {
     + '<option value="15"' + (REV_COUNT===15?' selected':'') + '>上位15名</option>'
     + '<option value="30"' + (REV_COUNT===30?' selected':'') + '>上位30名</option>'
     + '<option value="999"' + (REV_COUNT===999?' selected':'') + '>全件</option></select></div>';
+  h += '<div style="font-size:11px;color:#6B7280;margin-bottom:8px;line-height:1.6">必須スキル：✓登録あり　○要員の原文に記載　△同系統　✕見当たらない。下の棒グラフの点数は、登録スキルだけで計算しています</div>';
   h += '<div class="sc-list">' + res.map(function(r,i) { return mkCard(r,i,r.s.id,p.id,false); }).join('') + '</div>';
   document.getElementById('rres').innerHTML = h;
 }
