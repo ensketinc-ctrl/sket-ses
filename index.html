@@ -2019,6 +2019,20 @@ function projDupKey_(source, name) {
   if (!n || !b || n === '案件名不明' || b === 'ai解析追加' || b === '不明') return '';
   return b + '|' + n;
 }
+// 同じ要員の二重登録を見つける（2026/12/26）。BPが同じ人を数日おきに送り直すため、同じBP・同じイニシャル・同じ年齢なら「同じ人の可能性」とする
+//   GAS の staffKey_ と同じ規則にすること
+function staffKey_(source, name) {
+  var b = String(source || '').normalize('NFKC').toLowerCase().replace(/株式会社|\(株\)|有限会社|合同会社/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+  var t = String(name || '').normalize('NFKC'), a = t.match(/(\d{2})\s*(?:歳|才|\)|$)/);
+  var n = t.replace(/[(\[【].*$/, '').replace(/(男性|女性).*$/, '').replace(/\d+\s*(歳|才).*$/, '').replace(/(様|さん|氏)\s*$/, '').toLowerCase().replace(/[^\p{L}]/gu, '');
+  return b && n && n !== '名前不明' && b !== 'ai解析追加' && b !== '不明' ? { key: b + '|' + n, age: a ? Number(a[1]) : null } : null;
+}
+function samePerson_(a, b) { return !!a && !!b && a.key === b.key && (a.age === null || b.age === null || Math.abs(a.age - b.age) <= 1); }   // 誕生日で1つ違うことがある
+function dupStaff_(source, name) {
+  var k = staffKey_(source, name);
+  return !k ? [] : STAFF.filter(function(s) { return getSt('staff', s.id) !== 'closed' && samePerson_(k, staffKey_(s.source, s.name)); })
+    .sort(function(a, b) { return b.id - a.id; });
+}
 // 要員の所属会社と案件元が同じ会社なら、マッチから外す（同じ会社の中の話なので提案対象にならない）
 //   ※自社（SKET）同士は、自社案件に自社要員を出せるので外さない
 function sameCompany_(s, p) {
@@ -3264,7 +3278,7 @@ function parseAll() {
         else if (Array.isArray(it[k])) it[k] = it[k].map(function (x) { return typeof x === 'string' ? safeText_(x) : x; });
       });
     });
-    _pendSFiles = []; _pendSUrls = [];
+    _pendSFiles = []; _pendSUrls = []; _pendSDup = [];
     var total = _pendP.length + _pendS.length;
     if (total === 0) { rs.textContent = '案件・要員情報が見つかりませんでした。'; return; }
     rs.className = 'pr'; cnt.textContent = '案件' + _pendP.length + '件・要員' + _pendS.length + '名を検出';
@@ -3306,7 +3320,8 @@ function parseAll() {
         sh += '<div style="font-size:13px;font-weight:600;margin-bottom:6px">' + (j+1) + '. ' + ps.name + '</div>';
         sh += '<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#6B7280;margin-bottom:8px"><span>単価: <strong>' + ps.unit_min + '万〜</strong></span><span>リモート: <strong>' + (ps.remote?'希望':'常駐可') + '</strong></span><span>稼働: <strong>' + ps.start + '</strong></span></div>';
         sh += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="font-size:12px;font-weight:600;color:#DC2626;white-space:nowrap">BP名 必須</span>';
-        sh += '<input type="text" id="ps' + j + '" value="' + (ps.source||'') + '" placeholder="例：ZINZAI" style="flex:1;padding:5px 8px;border:1.5px solid ' + bc2 + ';border-radius:6px;font-size:13px;background:#fff" oninput="this.style.borderColor=this.value?\'#0F9D6E\':\'#DC2626\'"></div>';
+        sh += '<input type="text" id="ps' + j + '" value="' + (ps.source||'') + '" placeholder="例：ZINZAI" style="flex:1;padding:5px 8px;border:1.5px solid ' + bc2 + ';border-radius:6px;font-size:13px;background:#fff" oninput="dupBox_(' + j + ');this.style.borderColor=this.value?\'#0F9D6E\':\'#DC2626\'"></div>';
+        sh += '<div id="sdup' + j + '"></div>';
         sh += '<div style="display:flex;flex-wrap:wrap;gap:4px">' + st2 + '</div>';
         sh += '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #E4E6EA">'
             + '<div style="font-size:11px;color:#6B7280;margin-bottom:4px">スキルシート（任意）</div>'
@@ -3324,6 +3339,7 @@ function parseAll() {
 
     document.getElementById('prevp').innerHTML = ph;
     document.getElementById('prevs').innerHTML = sh;
+    for (var dj = 0; dj < _pendS.length; dj++) dupBox_(dj);
     document.getElementById('allprev').style.display = 'block';
   }).catch(function(e) { rs.textContent = 'エラー: ' + e.message; });
 }
@@ -3441,6 +3457,27 @@ function rawNote_(it) {
        + '<div style="white-space:pre-wrap;color:#4B5563;background:#F7F8FA;border-radius:6px;padding:8px;margin-top:4px;max-height:220px;overflow:auto">' + esc + '</div></details>';
 }
 
+// 登録前の確認欄に「同じ人が登録済みの可能性」を出す。どうするかを選ぶまで登録できない
+var _pendSDup = [];   // 要員ごとの選択。{ ids: '候補のID', act: 'up:番号'／'new'／'skip'／'' }
+function dupBox_(j) {
+  var box = document.getElementById('sdup' + j), el = document.getElementById('ps' + j), it = _pendS[j];
+  if (!box || !it) return;
+  var l = dupStaff_(el ? el.value : it.source, it.name), ids = l.map(function(s) { return s.id; }).join(',');
+  if (!_pendSDup[j] || _pendSDup[j].ids !== ids) _pendSDup[j] = { ids: ids, act: '' };
+  if (!l.length) { box.innerHTML = ''; return; }
+  var act = _pendSDup[j].act;
+  var opt = function(v, t) {
+    return '<label style="display:block;margin-top:5px;cursor:pointer"><input type="radio" name="sdupr' + j + '" value="' + v + '"' + (act === v ? ' checked' : '') + ' onchange="_pendSDup[' + j + '].act=this.value;dupBox_(' + j + ')"> ' + t + '</label>';
+  };
+  box.innerHTML = '<div style="font-size:12px;color:#92400E;margin:6px 0;line-height:1.6;border:1.5px solid ' + (act ? '#E4E6EA' : '#F59E0B') + ';border-radius:6px;padding:8px;background:#FFFBEB">⚠ <strong>同じ人が登録済みの可能性があります</strong><br>'
+    + '更新すると、コメントと提案状況は残り、スキルは足し合わせます。今回書かれていない項目は前のままです'
+    + l.map(function(s) {
+        return opt('up:' + s.id, '<strong>No.' + s.id + ' を今回の内容に更新する</strong><br><span style="color:#6B7280">' + s.name + '（' + s.source + '）　' + s.unit_min + '万〜　稼働：' + s.start + '　登録：' + getFresh(s.date || '').label
+          + '<br>スキル：' + (s.skills || []).slice(0, 8).join('、') + '</span>');
+      }).join('')
+    + opt('new', '別の人なので、新しく登録する') + opt('skip', '登録しない') + '</div>';
+}
+
 function confirmAdd() {
   var hasErr = false;
   for (var i = 0; i < _pendP.length; i++) {
@@ -3454,6 +3491,21 @@ function confirmAdd() {
     if (eu && eu.value.trim()) _pendSUrls[j] = eu.value.trim();   // リンクで来たスキルシート
   }
   if (hasErr) { alert('BP名が未入力の項目があります。赤枠の欄を入力してください。'); return; }
+  for (var dj = 0; dj < _pendS.length; dj++) dupBox_(dj);   // BP名の変更や、ほかの人の登録を反映する
+  var noSel = _pendS.map(function(_, k) { return k; }).filter(function(k) { var d = _pendSDup[k]; return d && d.ids && !d.act; });
+  if (noSel.length) {
+    var nb = document.getElementById('sdup' + noSel[0]);
+    if (nb) nb.scrollIntoView({ block: 'center' });
+    alert('同じ人が登録済みの可能性がある要員が ' + noSel.length + ' 名います。\n黄色の枠で、どうするかを選んでください。'); return;
+  }
+  // 同じ行を2回更新すると、先の人の内容が消えるので止める
+  var upSeen = {}, upTwice = '';
+  _pendS.forEach(function(_, k) { var v = (_pendSDup[k] || {}).act || ''; if (v.indexOf('up:') === 0) { if (upSeen[v]) upTwice = v.slice(3); upSeen[v] = true; } });
+  if (upTwice) { alert('要員No.' + upTwice + ' の更新が2名分選ばれています。\n更新するのは1名だけにして、もう1名は「新しく登録する」か「登録しない」を選んでください。'); return; }
+  // 今回の貼り付けの中に、同じ人が2回入っていないか
+  var ks = _pendS.map(function(it, k) { return (_pendSDup[k] || {}).act === 'skip' ? null : staffKey_(it.source, it.name); }), twin = '';
+  for (var x = 0; x < ks.length; x++) for (var y = x + 1; y < ks.length; y++) if (samePerson_(ks[x], ks[y])) twin = _pendS[x].name + ' と ' + _pendS[y].name;
+  if (twin && !confirm('貼り付けた中に、同じ人とみられる要員が2回あります。\n' + twin + '\n\nOK：別の人なので、このまま進める\nキャンセル：戻って確認する')) return;
   var rawNg = _pendP.concat(_pendS).filter(function(it) { return it.rawMode === 'whole' || it.rawMode === 'suspect'; }).length;
   if (rawNg && !confirm('原文を正しく切り分けられなかった件が ' + rawNg + ' 件あります。\nその件は原文が保存されず、AIの概要文で登録されます。\n\nOK：このまま登録する\nキャンセル：登録せずに戻る（1件ずつ貼り直す場合）')) return;
 
@@ -3462,9 +3514,9 @@ function confirmAdd() {
   var today = new Date().toLocaleDateString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit'});
   var addP=0, addS=0, savP=0, savS=0, upSheets=0;
 
-  var doSave = function(type, item, cb) {
+  var doSave = function(type, item, cb, id) {
     if (GAS_URL) {
-      fetch(GAS_URL, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({type:type,record:item}, function(k, v) {
+      fetch(GAS_URL, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({type:type,record:item,id:id}, function(k, v) {
           if (k === 'raw' || k === 'rawMode' || k === 'head' || k === 'tail' || k === '_at') return undefined;
           // 先頭が = + - @ だとスプレッドシートが数式とみなし、原文が #ERROR! になって消える。送信時だけ ' を付ける
           if (k === 'desc' && typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
@@ -3580,11 +3632,25 @@ function confirmAdd() {
       addNextP();
     });
   }
+  var upS = [], skipS = 0, failS = [];
   function addNextS(si) {
     if (si >= _pendS.length) { done(); return; }
     var idx = si;
-    var item = _pendS[idx];
+    var item = _pendS[idx], dup = _pendSDup[idx] || {};
+    if (dup.ids && dup.act === 'skip') { skipS++; addNextS(si + 1); return; }
     if (item.raw) item.desc = rawForCell_(item.raw);   // 元内容(E列)には原文をそのまま保存
+    if (dup.ids && String(dup.act).indexOf('up:') === 0) {
+      // 登録済みの行を、今回の内容に更新する（行は増やさない。コメント・提案状況は番号に付いているので残る）
+      var uid = Number(dup.act.slice(3));
+      item.skills = cleanSkillArr_(item.skills);
+      item.hasRaw = !!item.raw;   // 原文を切り分けられなかったときは、登録済みの原文を残す
+      doSave('staff_refresh', item, function(ok, rid) {
+        if (!ok || Number(rid) !== uid) { /* 返ってきた番号が違うとき（GASが古い版など）も、更新できなかったとみなす */ failS.push(item.name); addNextS(si + 1); return; }
+        upS.push('No.' + uid); needSync = true;
+        uploadPending(idx, uid, item, function() { addNextS(si + 1); });
+      }, uid);
+      return;
+    }
     maxSId += 1; item.id = maxSId;
     item.date = today;
     item.skills = cleanSkillArr_(item.skills);
@@ -3601,10 +3667,13 @@ function confirmAdd() {
     rs.textContent = '追加完了！案件'+addP+'件・要員'+addS+'名をDBに追加しました\n' + msg
       + (dupP ? '\n同じBPからの再配信のため追加せず、元の案件の登録日を今日に更新しました ' + dupP + '件：' + dupNames.slice(0, 5).join('、') + (dupP > 5 ? ' ほか' : '') : '')
       + (failNames.length ? '\n⚠ 通信エラーで保存できなかった案件 ' + failNames.length + '件：' + failNames.slice(0, 5).join('、') + '（貼り付け直してください）' : '')
+      + (upS.length ? '\n登録済みの要員を今回の内容に更新しました ' + upS.length + '名：' + upS.join('、') + '（AIの点数は前のままです）' : '')
+      + (skipS ? '\n登録しなかった要員 ' + skipS + '名' : '')
+      + (failS.length ? '\n⚠ 更新できなかった要員 ' + failS.length + '名：' + failS.join('、') + '（貼り付け直してください）' : '')
       + (upSheets ? '\nスキルシート ' + upSheets + '件をGoogle Driveに保存しました' : '')
       + '\n※マッチ度はすぐルールベースで表示されます。AIの採点は登録の約1分後に自動で始まります（件数が多いと十数分以上、1日の上限を超えた分は翌日になります）。少し待ってから「再読込」を押すと反映されます。';
-    document.getElementById('allta').value = ''; _pendP = []; _pendS = []; _pendSFiles = []; _pendSUrls = [];
-    if (needSync && GAS_URL) { rs.textContent += '\n（案件の番号を正しく合わせるため、最新データを読み直しています）'; loadData(); }
+    document.getElementById('allta').value = ''; _pendP = []; _pendS = []; _pendSFiles = []; _pendSUrls = []; _pendSDup = [];
+    if (needSync && GAS_URL) { rs.textContent += '\n（最新データを読み直しています）'; loadData(); }
   }
   rs.textContent = 'DBに追加中...';
   refreshMaxIds(addNextP);
