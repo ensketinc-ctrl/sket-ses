@@ -81,6 +81,10 @@ body{background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#1A
 .pcnt th,.pcnt td{padding:3px 12px 3px 0;text-align:right;font-weight:400}
 .pcnt th:first-child,.pcnt td:first-child{text-align:left}
 .pcnt th,.pcnt .pcn{color:#6B7280;font-size:11px}
+.whyb{display:block;width:100%;text-align:left;padding:11px 14px;margin-bottom:7px;border:1px solid #E4E6EA;border-radius:9px;background:#fff;font-size:14px;cursor:pointer;color:#1A1D23}
+.whyb small{color:#6B7280;margin-left:6px}
+.whyc{display:inline-block;margin-left:4px;padding:2px 8px;border-radius:20px;font-size:11px;background:#F3F4F6;color:#4B5563;border:none}
+button.whyc{background:#FEF3C7;color:#92400E;cursor:pointer}
 .hotsum span{font-size:11px;padding:4px 10px;border-radius:20px;font-weight:700}
 .sc-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid #E4E6EA}
 .sc-meta span{font-size:12px;color:#6B7280}.sc-meta strong{color:#1A1D23}
@@ -441,6 +445,13 @@ textarea:focus{outline:none;border-color:#2563EB}
       <div class="pdesc">取引が終了した相手は「無効にする」を押してください。直ちにログインできなくなり、ログインしたままの端末も次の操作で遮断されます。</div>
       <div class="lgrid" id="userlist" style="padding:0"></div>
     </div>
+  </div>
+</div>
+
+<div class="mow" id="whymodal">
+  <div class="modal" style="max-width:420px">
+    <div class="mh"><div class="mt2">見送りの理由</div><button class="mc" onclick="closeWhy_()">x</button></div>
+    <div class="mb" id="whybody"></div>
   </div>
 </div>
 
@@ -873,12 +884,13 @@ function loadData() {
       STAFF    = sanitizeSkills((d.staff    && d.staff.length)    ? d.staff    : SAMPLE_S);
       SCORES   = d.scores || {};
       PLOG     = d.plog || null;
+      PWHY     = d.pwhy || null;
       propIdx_ = null;
       BPS      = d.bps || [];
       SENT     = d.sent || {};
       cmLoad_(d, t0);
       done();
-    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; COMMENTS = {}; PLOG = null; cmReady_ = false; propIdx_ = null; done(); });
+    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; COMMENTS = {}; PLOG = null; PWHY = null; cmReady_ = false; propIdx_ = null; done(); });
   } else { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); done(); }
 }
 function updateStats() {
@@ -1379,6 +1391,28 @@ function officeOut_(s, unknown) {
   return b === null || s._offArea ? unknown : officeLbl_(s);
 }
 // 戻り値：{ red: [文], yel: [文], memo: [詳細画面だけに出す文] }
+// ★2026/12/27：案件が「フリーランス・個人事業主 不可」かを原文から読む（'ng'＝不可、'ok'＝可、null＝記載なし・役割ごとに違う）
+function projFree_(d) {
+  var ng = false, ok = false, W = '(?:フリーランス|フリー|個人事業主?)';
+  String(d || '').normalize('NFKC').split(/\n/).forEach(function(l) {
+    l = l.replace(/商流\s*フリー|フリーランス以外/g, '');
+    if (new RegExp(W + '[^。、,/]{0,8}(?:不可|NG|×|✕)', 'i').test(l)) ng = true;
+    else if (new RegExp(W + '[^。]{0,16}(?:可|OK|〇|○|歓迎|相談|いただけます)', 'i').test(l)) ok = true;
+  });
+  return ng === ok ? null : ng ? 'ng' : 'ok';
+}
+// 要員がフリーランス・個人事業主かを、原文の「所属」「氏名」などの行から読む（true／false、分からなければ null）
+function staffFree_(d) {
+  var t = String(d || '').normalize('NFKC'), who = {}, free = false, emp = false;
+  (t.match(/\d\s*(人目|名目)|要員\s*[①②③④⑤1-9]/g) || []).forEach(function(x) { who[x.replace(/\s/g, '')] = true; });
+  if (Object.keys(who).length > 1) return null;   // 1つの原文に複数の人が書かれている
+  t.split(/\n/).forEach(function(l) {
+    if (l.length > 80 || /契約社員化|正社員(化|切替)|希望/.test(l) || !/^[^ぁ-んァ-ヶ一-龠a-z0-9]*(所\s*属|契\s*約|氏\s*名|名\s*前|弊社|[1-3一二]社[先下])/i.test(l)) return;
+    if (/フリーランス|個人事業|事業主|社[先下]直?個人/.test(l)) free = true;
+    else if (/社員|プロパー/.test(l)) emp = true;
+  });
+  return free === emp ? null : free;
+}
 function condCheck_(s, p) {
   var out = { red: [], yel: [], memo: [] }, n = new Date(), now = new Date(n.getFullYear(), n.getMonth(), n.getDate());
   readOffice_(s);
@@ -1391,6 +1425,9 @@ function condCheck_(s, p) {
     else if (b === 'part') { if (a === 5) out.yel.push(pl + '、要員はリモート併用を希望'); }
     else if (b < a) (a === 5 && (!p._offRaw || p._offSoft) ? out.yel : out.red).push(pl + '、要員は' + (b === 0 ? 'フルリモート希望' : '週' + b + '日まで'));
   }
+  if (p._free === undefined) p._free = projFree_(p.desc);
+  if (s._free === undefined) s._free = staffFree_(s.desc);
+  if (p._free === 'ng' && s._free === true) out.red.push('案件はフリーランス不可、要員は個人事業主・フリーランス');
   var lag = lagDays_(p.start, s.start, now, p.date, s.date);
   if (lag === null) out.memo.push('開始時期：どちらかが不明です');
   else if (lag > 0) (lag > 31 ? out.red : out.yel).push('開始時期　案件「' + String(p.start).slice(0, 16) + '」、要員「' + String(s.start).slice(0, 16) + '」');
@@ -1436,7 +1473,7 @@ var propSaveTimers_ = {};
 var propSaveChain_  = {};
 var propSaveInflight_ = 0;   // 送信中の件数（画面を閉じるときの確認に使う）
 
-function setProp(pid, sid, status, silent) {
+function setProp(pid, sid, status, silent, why) {
   var k = pid + '_' + sid;
   if (!SCORES[k]) SCORES[k] = { s: 0, r: '' };
   SCORES[k].st = status;
@@ -1444,17 +1481,19 @@ function setProp(pid, sid, status, silent) {
   if (ME && ME.name) SCORES[k].by = ME.name;   // 担当の印をすぐ出す（提案メール生成で自動的に「提案中」になったときも含む）
   propIdx_ = null;
   plogSet_(k, status);
+  whySet_(k, status, why || '');
   if (!GAS_URL) return;
 
   if (propSaveTimers_[k]) clearTimeout(propSaveTimers_[k]);
   propSaveTimers_[k] = setTimeout(function () {
     delete propSaveTimers_[k];
     var finalStatus = SCORES[k].st;   // 待っている間に変わっていれば、最後の値を送る
+    var finalWhy = finalStatus === '見送り' && PWHY && PWHY[k] ? PWHY[k][1] : '';
     var prev = propSaveChain_[k] || Promise.resolve();
     propSaveInflight_++;
     propSaveChain_[k] = prev.then(function () {
       return fetch(GAS_URL, { method:'POST', headers:{'Content-Type':'text/plain'},
-        body: JSON.stringify({ type:'propose', pid: pid, sid: sid, status: finalStatus }) })
+        body: JSON.stringify({ type:'propose', pid: pid, sid: sid, status: finalStatus, why: finalWhy }) })
         .then(function (res) { return res.json(); })
         .then(function (d) {
           if (d && d.success === false && !d.authError && !silent) {
@@ -1499,7 +1538,69 @@ function renderPlog_() {
   box.innerHTML = '<details class="pcnt"' + (old && old.open ? ' open' : '') + '><summary>📨 提案した数　今日 <strong>' + c.sum[0] + '件</strong>　直近7日 ' + c.sum[1] + '件</summary>'
     + '<table><tr><th>担当</th><th>今日</th><th>7日</th><th>30日</th></tr>'
     + c.rows.map(function(r) { return '<tr><td>' + bpcEsc_(r.n) + '</td><td>' + r.c.join('</td><td>') + '</td></tr>'; }).join('')
-    + '</table><div class="pcn">「提案中」にした組み合わせの数です（取り消した分は除く）。システムに記録していない提案は入りません。</div></details>';
+    + '</table>' + whyLine_() + '<div class="pcn">「提案中」にした組み合わせの数です（取り消した分は除く）。システムに記録していない提案は入りません。</div></details>';
+}
+
+// ===========================================================================
+// ★2026/12/27：見送りの理由（何が成約を妨げているかを数えるため）
+//   「見送り」を選ぶと理由の一覧を出し、選んでから保存する。GASが「提案履歴」のG列に残す
+// ===========================================================================
+var PROP_WHY = [   // GASの PROP_WHY と同じ並び・同じ文字にする
+  ['募集終了', '案件の募集が終わっていた'], ['営業終了', '要員の営業が終わっていた'], ['参加条件', '商流・フリーランス不可など'],
+  ['出社・時期', '出社の日数、場所、開始時期'], ['スキル', '必須スキル・経験が足りない'], ['単価', '単価が合わない'],
+  ['本人の意向', '本人が辞退・希望と違う'], ['選考', '書類や面談で見送り'], ['その他', '']
+];
+var PWHY = null;   // { '案件ID_要員ID': [見送りにした日, 理由] }。GASが返さないとき（古い版）は null で、理由は聞かない
+function whySet_(k, status, why) {
+  if (!PWHY) return;
+  if (status === '見送り') PWHY[k] = [ymd_(new Date()), why];
+  else if (status === '単価NG') PWHY[k] = [ymd_(new Date()), '単価'];
+  else delete PWHY[k];
+  renderPlog_();
+}
+function whyChip_(pid, sid, st) {
+  var v = PWHY && PWHY[pid + '_' + sid];
+  if (st !== '見送り' || !v) return '';
+  if (v[1]) return '<span class="whyc">理由：' + bpcEsc_(v[1]) + '</span>';
+  return '<button class="whyc" onclick="event.stopPropagation();openWhy_(' + pid + ',' + sid + ',true)">理由を選ぶ</button>';
+}
+function openWhy_(pid, sid, only) {   // only＝すでに見送りのものに、理由だけを足す
+  var p = findRec_('project', pid), s = findRec_('staff', sid);
+  document.getElementById('whybody').innerHTML = '<div style="font-size:12px;color:#6B7280;margin-bottom:10px;line-height:1.6">案件No.' + pid + ' ' + bpcEsc_(p ? p.name : '') + '<br>要員No.' + sid + ' ' + bpcEsc_(s ? s.name : '') + '</div>'
+    + PROP_WHY.map(function(w, i) { return '<button class="whyb" onclick="pickWhy_(' + pid + ',' + sid + ',' + i + ',' + !!only + ')">' + w[0] + '<small>' + w[1] + '</small></button>'; }).join('')
+    + (only ? '' : '<button class="whyb" style="border:none;color:#6B7280;font-size:12px" onclick="pickWhy_(' + pid + ',' + sid + ',-1,false)">理由を選ばずに見送りにする</button>');
+  document.getElementById('whymodal').classList.add('show');
+}
+function closeWhy_() { document.getElementById('whymodal').classList.remove('show'); }
+function pickWhy_(pid, sid, i, only) {
+  var why = i < 0 ? '' : PROP_WHY[i][0], k = pid + '_' + sid;
+  closeWhy_();
+  if (only) {
+    var old = PWHY[k];
+    PWHY[k] = [old ? old[0] : ymd_(new Date()), why];
+    fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ type: 'prop_why', pid: pid, sid: sid, why: why }) })
+      .then(function(r) { return r.json(); }).then(function(d) { if (d && d.success === false && !d.authError) throw new Error(d.error || ''); })
+      .catch(function(e) { if (old) PWHY[k] = old; else delete PWHY[k]; refreshProp_(pid, sid); renderPlog_(); alert('理由の保存に失敗しました：' + (e && e.message || '')); });
+    renderPlog_();
+  } else setProp(pid, sid, '見送り', false, why);
+  refreshProp_(pid, sid);
+  // 終わっていた案件・要員は、ほかの組み合わせにも出続けるので「終了」にするかを聞く（確認は changeStDet_ が出す）
+  var type = why === '募集終了' ? 'project' : why === '営業終了' ? 'staff' : '', id = type === 'project' ? pid : sid;
+  if (!type || !findRec_(type, id) || getSt(type, id) === 'closed') return;
+  var sel = document.createElement('select');
+  sel.innerHTML = '<option value="closed"></option><option value="active"></option><option value="proposing"></option>';
+  sel.value = 'closed';
+  changeStDet_(sel, type, id);
+}
+function whyLine_() {
+  if (!PWHY) return '';
+  var w = whyCount_(new Date());
+  return '<div style="margin:6px 0">見送りの理由（30日・' + w.n + '件）：' + (w.list.length ? bpcEsc_(w.list.join('、')) : 'なし') + '</div>';
+}
+function whyCount_(now) {   // 直近30日の見送り・単価NGを理由ごとに数える
+  var m = ymd_(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)), t = ymd_(now), c = {}, n = 0;
+  Object.keys(PWHY || {}).forEach(function(k) { var v = PWHY[k]; if (v[0] < m || v[0] > t) return; n++; var w = v[1] || '理由なし'; c[w] = (c[w] || 0) + 1; });
+  return { n: n, list: Object.keys(c).sort(function(a, b) { return (a === '理由なし') - (b === '理由なし') || c[b] - c[a]; }).map(function(w) { return w + ' ' + c[w]; }) };
 }
 
 // 保存待ち・送信中に画面を閉じようとしたら確認を出す（閉じると保存されないことがあるため）
@@ -1574,7 +1675,7 @@ function propInner_(pid, sid) {
   return '<select class="propbtn propsel" style="background:' + s.bg + ';color:' + s.fg + '" '
     + 'data-pid="' + pid + '" data-sid="' + sid + '" title="' + tip.replace(/"/g, '&quot;') + '" '
     + 'onclick="event.stopPropagation()" onchange="event.stopPropagation();changeProp(this)">' + opts + '</select>'
-    + propDateChip_(pid, sid) + propOwnerChip_(pid, sid);
+    + propDateChip_(pid, sid) + propOwnerChip_(pid, sid) + whyChip_(pid, sid, st);
 }
 
 // ===========================================================================
@@ -1639,6 +1740,7 @@ function changeProp(sel) {
     refreshProp_(pid, sid);
     return;
   }
+  if (next === '見送り' && PWHY) { refreshProp_(pid, sid); openWhy_(pid, sid, false); return; }   // 理由を選んでから保存する
   setProp(pid, sid, next);
   refreshProp_(pid, sid);
 }
