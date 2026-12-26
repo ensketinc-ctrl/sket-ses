@@ -44,6 +44,21 @@ body{background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#1A
 .stag{font-size:11px;padding:3px 8px;border-radius:20px;font-weight:500}
 .stag.hit{background:#E8F7F2;color:#0F9D6E}
 .stag.part{background:#FFFBEB;color:#D97706}
+/* コメント（社内だけ） 2026/12/26 */
+.cmline{font-size:11px;line-height:1.5;background:#F5F3FF;border-radius:6px;padding:5px 8px;margin-top:6px;color:#374151;word-break:break-word}
+.cmwho{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px;white-space:nowrap}
+.cmwho.s{background:#EDE9FE;color:#6D28D9}.cmwho.p{background:#DBEAFE;color:#1D4ED8}
+.cmk{font-weight:700;margin-right:4px}.cmby{color:#6B7280;font-size:10px;white-space:nowrap}
+.cmopen{display:inline-block;margin-top:4px;padding:4px 0;font-size:11px;color:#6D28D9;font-weight:700;background:none;border:none;cursor:pointer;font-family:inherit}
+.cmbox{border:1px solid #DDD6FE;border-radius:8px;padding:10px 12px;margin:10px 0}
+.cmh{font-size:13px;font-weight:700}.cmlb{font-size:11px;color:#6B7280;margin:6px 0 4px}
+.cmi{padding:7px 0;border-top:1px solid #F3F4F6;font-size:12px;line-height:1.6;word-break:break-word}
+.cmchip{font-size:12px;padding:6px 12px;border-radius:16px;border:1px solid #D1D5DB;margin:0 4px 6px 0;color:#374151;background:#fff;cursor:pointer;font-family:inherit}
+.cmchip.on{background:#6D28D9;color:#fff;border-color:#6D28D9;font-weight:700}
+.cmbox textarea{min-height:58px;height:58px;padding:8px}
+.cmft{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px}.cmnote{font-size:10px;color:#6B7280}
+.cmsave{background:#6D28D9;color:#fff;border:none;border-radius:16px;padding:8px 18px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap}.cmsave:disabled{opacity:.5}
+.cmdel{font-size:10px;color:#6B7280;text-decoration:underline;background:none;border:none;cursor:pointer;padding:2px 4px;font-family:inherit}
 .stag.text{background:#EFF6FF;color:#1D4ED8}.dtag.text{background:#EFF6FF;color:#1D4ED8}
 .stag.miss{background:#F7F8FA;color:#6B7280;border:1px solid #E4E6EA}
 .stag.neu{background:#fff;color:#6B7280;border:1px dashed #D1D5DB}
@@ -505,6 +520,7 @@ function doLogin() {
 function startApp() {
   // ★2026/10/21：BPのIDで社内ツールにログインした場合は、BPポータルへ移す（GAS側でも社内データは返さない）
   if (ME && ME.role === 'bp') { setToken(''); ME = null; location.href = 'bp.html?from=internal'; return; }
+  cmUser_();
   document.getElementById('loginmask').style.display = 'none';
   document.getElementById('appwrap').style.display = '';
   document.getElementById('meinfo').textContent = ME ? (ME.name + ' さん') : '';
@@ -681,6 +697,7 @@ var PROJECTS = [], STAFF = [];
 var SCORES = {};   // AI採点結果（key: "案件ID_要員ID" → {s:スコア, r:理由}）登録の約1分後（即時採点）と深夜2時にGASが生成
 var BPS = [];      // BPリスト（要員を出せる取引先。GASの buildBPList() が生成）
 var SENT = {};     // BP配信ログ（key: "案件ID_BP名" → 配信日）
+var COMMENTS = {}; // コメント（key: 'p案件ID'／'s要員ID' → 新しい順の配列）。社内のログインにだけGASが返す
 var _pendP = [], _pendS = [], _pendSFiles = [], _pendSUrls = [];
 
 // 確認画面でスキルシートを選択したときに保持する
@@ -832,6 +849,7 @@ function applyDeepLink_() {
 
 function loadData() {
   document.getElementById('su').textContent = '読込中';
+  var t0 = Date.now();
   var done = function() {
     updateStats();
     applyMatchStaffFilter(); applyRevProjFilter(); applyPFilter(); applySFilter();
@@ -845,8 +863,9 @@ function loadData() {
       propIdx_ = null;
       BPS      = d.bps || [];
       SENT     = d.sent || {};
+      cmLoad_(d, t0);
       done();
-    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; propIdx_ = null; done(); });
+    }).catch(function() { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); SCORES = {}; COMMENTS = {}; cmReady_ = false; propIdx_ = null; done(); });
   } else { PROJECTS = sanitizeSkills(SAMPLE_P); STAFF = sanitizeSkills(SAMPLE_S); done(); }
 }
 function updateStats() {
@@ -2208,7 +2227,7 @@ function renderHot() {
     h += '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">' + priChips_(x.pri) + '</div>';
     h += '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;align-items:center">' + unitBadge_(x.s, x.p) + srcBadge_(r) + propBtn_(x.p.id, x.s.id) + '</div>';
     if (r.src === 'ai' && r.reason) h += '<div style="font-size:11px;color:#4B5563;background:#F7F8FA;border-radius:6px;padding:6px;margin-bottom:6px">' + r.reason + '</div>';
-    h += '<div class="sc-tags">' + tags + '</div>';
+    h += '<div class="sc-tags">' + tags + '</div>' + cmCard_(x.s.id, x.p.id);
     h += '<div class="mr" style="margin-top:8px;padding-top:8px;border-top:1px solid #E4E6EA">';
     h += '<div class="meta">案件単価: <strong>' + x.p.unit + '</strong></div>';
     h += '<div class="meta">要員希望: <strong>' + x.s.unit_min + '万〜</strong></div>';
@@ -2583,6 +2602,149 @@ function reqBoxHtml_(p) {
   if (!h) h = '<div class="reqnone">※原文に「必須条件」の見出しが見つかりませんでした。下の「案件の原文」をご確認ください</div>';
   return h;
 }
+// ===========================================================================
+// 案件・要員へのコメント（2026/12/26）
+//   要員へのコメントは、その要員が出るすべてのカードに出す。修正はできず、取り消して書き直す
+//   コメントを書いても、案件の状態・AI採点・充足率は変わらない
+// ===========================================================================
+var CM_KINDS = ['スキル確認', '条件', '募集状況', 'その他'], CM_MAX = 300;
+var cmReady_ = false;     // GASからコメントを受け取れたか（受け取れないときは入力欄を出さない）
+var cmSt_ = {}, cmBusy_ = false;
+var cmDraft_ = {};        // 書きかけ（key: 要員ID_案件ID → 本文・対象・種類）。閉じても、開き直せば続きから書ける
+var cmOps_ = [];          // この画面で保存・取り消しをした記録。再読込の途中にした分を、読み込んだ後に反映し直す
+var cmWho_ = null;
+function cmKeep_(ta) { cmDraft_[cmSt_.box] = { t: ta.value, type: cmSt_.type, kind: cmSt_.kind }; }
+function cmApply_(o) {
+  var l = (COMMENTS[o.k] || []).filter(function(c) { return c.k !== o.id; });
+  if (o.c) l.unshift(o.c);
+  COMMENTS[o.k] = l;
+}
+function cmDone_(o) { o.at = Date.now(); cmOps_.push(o); cmApply_(o); }
+// 読み込んだデータに入れ替える（t0：読み込みを始めた時刻）
+function cmLoad_(d, t0) {
+  COMMENTS = d.comments || {}; cmReady_ = !!d.comments && !d.commentsError;
+  cmOps_ = cmOps_.filter(function(o) { return o.at >= t0; });
+  cmOps_.forEach(cmApply_);
+}
+// 同じ画面で別の人がログインしたら、前の人の書きかけを消す
+function cmUser_() {
+  if (cmWho_ && ME && cmWho_ !== ME.id) { cmDraft_ = {}; cmOps_ = []; COMMENTS = {}; cmSave_.last = null; closeDetModal(); }
+  if (ME) cmWho_ = ME.id;
+}
+function cmKey_(type, id) { return (type === 'project' ? 'p' : 's') + id; }
+function cmList_(type, id) { return COMMENTS[cmKey_(type, id)] || []; }
+function cmWhen_(at) {
+  var m = String(at || '').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2})/);
+  if (!m) return escH_(at);
+  return (Number(m[1]) === new Date().getFullYear() ? '' : m[1] + '/') + Number(m[2]) + '/' + Number(m[3]) + ' ' + m[4];
+}
+function cmBody_(type, c, short) {
+  var t = String(c.text || '');
+  if (short) { t = t.replace(/\n/g, ' '); if (t.length > 80) t = t.slice(0, 80) + '…'; }
+  return '<span class="cmwho ' + (type === 'project' ? 'p">案件' : 's">要員') + '</span><span class="cmk">' + escH_(c.kind) + '</span>'
+    + escH_(t).replace(/\n/g, '<br>') + ' <span class="cmby">' + escH_(c.by) + '・' + cmWhen_(c.at) + '</span>';
+}
+// カードに出す分：それぞれの最新1件と、全部の件数
+function cmCardInner_(sid, pid) {
+  if (!cmReady_) return '';
+  var h = '', n = 0;
+  [['staff', sid], ['project', pid]].forEach(function(x) {
+    if (!x[1]) return;
+    var l = cmList_(x[0], x[1]);
+    n += l.length;
+    if (l.length) h += '<div class="cmline">' + cmBody_(x[0], l[0], true) + '</div>';
+  });
+  return h + '<button class="cmopen" onclick="event.stopPropagation();openCm_(' + (sid || 0) + ',' + (pid || 0) + ')">💬 ' + (n ? 'コメント' + n + '件をすべて見る・書く' : 'コメントを書く') + '</button>';
+}
+function cmCard_(sid, pid) { return '<div class="cmc" data-sid="' + (sid || 0) + '" data-pid="' + (pid || 0) + '">' + cmCardInner_(sid, pid) + '</div>'; }
+function cmRefresh_(type, id) {
+  var a = document.querySelectorAll('.cmc[data-' + (type === 'project' ? 'pid' : 'sid') + '="' + id + '"]');
+  for (var i = 0; i < a.length; i++) a[i].innerHTML = cmCardInner_(Number(a[i].getAttribute('data-sid')), Number(a[i].getAttribute('data-pid')));
+  var b = document.querySelectorAll('.cmlist');
+  for (var j = 0; j < b.length; j++) b[j].innerHTML = cmListHtml_(Number(b[j].getAttribute('data-sid')), Number(b[j].getAttribute('data-pid')));
+}
+function cmListHtml_(sid, pid) {
+  var all = [];
+  if (sid) cmList_('staff', sid).forEach(function(c) { all.push(['staff', c, sid]); });
+  if (pid) cmList_('project', pid).forEach(function(c) { all.push(['project', c, pid]); });
+  all.sort(function(a, b) { return a[1].at < b[1].at ? 1 : a[1].at > b[1].at ? -1 : 0; });
+  if (!all.length) return '<div class="cmi" style="color:#6B7280">まだコメントはありません</div>';
+  return all.map(function(x) {
+    var can = x[1].own || (ME && ME.admin);
+    return '<div class="cmi">' + cmBody_(x[0], x[1], false)
+      + (can ? ' <button class="cmdel" onclick="cmCancel_(\'' + x[0] + '\',' + x[2] + ',\'' + String(x[1].k).replace(/[^\w\-]/g, '') + '\',this)">取り消す</button>' : '') + '</div>';
+  }).join('');
+}
+// 入力欄と一覧。sid・pid の片方だけでもよい
+function cmBox_(sid, pid) {
+  if (!cmReady_) return '<div class="cmbox"><div class="cmh">💬 コメント</div><div class="cmlb">コメントを読み込めませんでした。「再読込」を押してください</div></div>';
+  var s = sid && findRec_('staff', sid), p = pid && findRec_('project', pid);
+  var box = (sid || 0) + '_' + (pid || 0), dr = cmDraft_[box] || {};
+  cmSt_ = { sid: sid || 0, pid: pid || 0, type: dr.type || (s ? 'staff' : 'project'), kind: dr.kind || (s ? 'スキル確認' : '募集状況'), box: box };
+  var h = '<div class="cmbox"><div class="cmh">💬 コメント（社内だけに表示）</div>';
+  if (s && p) h += '<div class="cmlb">どちらについて</div><button class="cmchip' + (cmSt_.type === 'staff' ? ' on' : '') + '" data-cmt="staff" onclick="cmPick_(this)">要員 ' + s.name + '</button><button class="cmchip' + (cmSt_.type === 'project' ? ' on' : '') + '" data-cmt="project" onclick="cmPick_(this)">案件 No.' + p.id + '</button>';
+  h += '<div class="cmlb">種類</div>' + CM_KINDS.map(function(k) { return '<button class="cmchip' + (k === cmSt_.kind ? ' on' : '') + '" data-cmk="' + k + '" onclick="cmPick_(this)">' + k + '</button>'; }).join('');
+  h += '<textarea class="cmta" maxlength="' + CM_MAX + '" placeholder="例：AWSは前の現場で2年、設計から経験あり（本人に確認）" oninput="cmKeep_(this)">' + escH_(dr.t || '') + '</textarea>';
+  h += '<div class="cmft"><span class="cmnote">' + CM_MAX + '文字まで。病歴・国籍などは書かないでください</span><button class="cmsave" onclick="cmSave_(this)">保存</button></div>';
+  h += '<div class="cmlist" data-sid="' + (sid || 0) + '" data-pid="' + (pid || 0) + '">' + cmListHtml_(sid, pid) + '</div></div>';
+  return h;
+}
+function cmPick_(btn) {
+  var attr = btn.hasAttribute('data-cmt') ? 'data-cmt' : 'data-cmk', box = btn.closest('.cmbox');
+  var mark = function(a, v) { box.querySelectorAll('[' + a + ']').forEach(function(b) { b.classList.toggle('on', b.getAttribute(a) === v); }); };
+  if (attr === 'data-cmk') cmSt_.kind = btn.getAttribute(attr);
+  else {
+    cmSt_.type = btn.getAttribute(attr);
+    // 対象を変えたら、よく使う種類に合わせる（自分で選んだ「条件」「その他」はそのまま）
+    if (cmSt_.kind === 'スキル確認' || cmSt_.kind === '募集状況') { cmSt_.kind = cmSt_.type === 'staff' ? 'スキル確認' : '募集状況'; mark('data-cmk', cmSt_.kind); }
+  }
+  mark(attr, btn.getAttribute(attr));
+  cmKeep_(box.querySelector('.cmta'));
+}
+function cmPost_(body) {
+  return fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
+    .then(function(r) { return r.json(); })
+    .then(function(d) { if (!d || !d.success) throw new Error((d && d.error) || '保存できませんでした'); return d; });
+}
+function cmSave_(btn) {
+  var ta = btn.closest('.cmbox').querySelector('.cmta'), text = ta.value.trim(), st = cmSt_;
+  if (cmBusy_) { alert('前のコメントを保存中です。少し待ってから、もう一度押してください。'); return; }
+  if (!text) { alert('コメントを入力してください'); return; }
+  var type = st.type, id = type === 'staff' ? st.sid : st.pid;
+  // 同じ内容を送り直したときに二重にならないよう、保存できるまで同じ番号を使う
+  var sig = [type, id, st.kind, text].join('|');
+  if (!cmSave_.last || cmSave_.last.sig !== sig) cmSave_.last = { sig: sig, key: 'c' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + 'x' };
+  cmBusy_ = true; btn.disabled = true; ta.disabled = true; btn.textContent = '保存中...';
+  var end = function() { cmBusy_ = false; btn.disabled = false; ta.disabled = false; btn.textContent = '保存'; };
+  cmPost_({ type: 'comment_add', target: type, id: id, kind: st.kind, text: text, key: cmSave_.last.key }).then(function(d) {
+    end();
+    cmSave_.last = null; ta.value = '';
+    // 保存中に閉じて開き直したときは、開いている入力欄に残った同じ文も消す（もう一度押して二重にならないように）
+    var now = document.querySelector('#detmodal .cmta');
+    if (now && cmSt_.box === st.box && now.value.trim() === text) now.value = '';
+    if (cmDraft_[st.box] && cmDraft_[st.box].t.trim() === text) delete cmDraft_[st.box];
+    cmDone_({ k: cmKey_(type, id), id: d.comment.k, c: d.comment });
+    cmRefresh_(type, id);
+  }).catch(function(e) { end(); alert('コメントを保存できませんでした。\n' + e.message + '\n\n入力した内容は残っています。もう一度「保存」を押してください。'); });
+}
+function cmCancel_(type, id, key, btn) {
+  if (cmBusy_ || !confirm('このコメントを取り消しますか？\n全員の画面から消えます（元には戻せません）。')) return;
+  cmBusy_ = true; btn.disabled = true;
+  cmPost_({ type: 'comment_cancel', key: key }).then(function() {
+    cmBusy_ = false;
+    cmDone_({ k: cmKey_(type, id), id: key, c: null });
+    cmRefresh_(type, id);
+  }).catch(function(e) { cmBusy_ = false; btn.disabled = false; alert('取り消せませんでした。\n' + e.message); });
+}
+// 案件一覧・要員一覧から開くときの画面。両方あるときは、いつもの詳細画面を開く
+function openCm_(sid, pid) {
+  if (sid && pid) { openDet(sid, pid, true); return; }
+  var x = findRec_(sid ? 'staff' : 'project', sid || pid);
+  if (!x) return;
+  document.getElementById('detttl').textContent = (sid ? '要員No.' : '案件No.') + x.id + ' ' + x.name;
+  document.getElementById('detbody').innerHTML = cmBox_(sid, pid);
+  document.getElementById('detmodal').classList.add('show');
+}
 function mkCardGrid(p) {
   var fr = getFresh(p.date||''); var st = getSt('project',p.id);
   var tags = (p.skills||[]).map(function(s) { return '<span class="tag">'+s+'</span>'; }).join('');
@@ -2595,6 +2757,7 @@ function mkCardGrid(p) {
   h += '<button class="stbtn ' + stCls2(st) + '" data-type="project" data-id="' + p.id + '" onclick="cycleStBtn(this)">' + stLbl(st) + '</button></div>';
   h += '<div class="tags">' + tags + '</div>';
   h += '<div class="mr"><div class="meta">勤務: <strong>' + p.remote + (p.location?'／'+p.location:'') + '</strong></div><div class="meta">稼働: <strong>' + p.start + '</strong></div><div class="meta">元: <strong>' + p.source + '</strong></div></div>';
+  h += cmCard_(0, p.id);
   if (p.desc) {
     h += '<button class="desctoggle" data-lbl="必須・歓迎条件と原文" onclick="toggleDesc(\'pdesc-' + p.id + '\',this)">▼ 必須・歓迎条件と原文を見る</button>';
     // 必須・歓迎条件の取り出しは、開いたときにだけ行う（一覧が多いと表示が重くなるため）
@@ -2615,7 +2778,7 @@ function mkStaffCard(s) {
   h += '<div class="tags">' + tags + '</div>';
   var wp = s.work_pref === 'remote' ? 'リモート希望' : s.work_pref === 'onsite' ? '常駐希望' : s.work_pref === 'flex' ? '出社も可' : '記載なし';
   h += '<div class="mr"><div class="meta">勤務: <strong>' + wp + '</strong></div><div class="meta">稼働: <strong>' + s.start + '</strong></div><div class="meta">BP: <strong>' + s.source + '</strong></div></div>';
-  h += sheetCell_(s);
+  h += sheetCell_(s) + cmCard_(s.id, 0);
   if (s.desc) {
     h += '<button class="desctoggle" onclick="toggleDesc(\'sdesc-' + s.id + '\',this)">▼ 概要を見る</button>';
     h += '<div class="descbox" id="sdesc-' + s.id + '">' + escH_(s.desc) + '</div>';
@@ -2658,7 +2821,7 @@ function openDet(sId, pId, isMatch) {
   h += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">'
      + '<span style="font-size:12px;color:#6B7280">提案状況</span>' + propBtn_(p.id, s.id)
      + '<span style="font-size:11px;color:#9CA3AF">一覧から選んで変更（成約は確認あり）</span></div>';
-  h += propAct_(p.id, s.id, true);
+  h += propAct_(p.id, s.id, true) + cmBox_(s.id, p.id);
   h += '<div class="ssum">';
   h += '<div class="sblk"><div class="sblkv" style="color:'+col+'">' + sc.total + '</div><div class="sblkl">総合/100</div></div>';
   h += '<div class="sblk"><div class="sblkv" style="color:#0F9D6E">' + sc.skillPts + '</div><div class="sblkl">スキル/50</div></div>';
