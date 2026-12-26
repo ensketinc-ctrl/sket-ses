@@ -2173,7 +2173,7 @@ function unitBadge_(s, p) {
 //   ※スキルシートは基本的に揃っている前提のため、判定材料には含めない。
 //
 //   【配点】マッチ度 0〜60 ／ 単価が通るか -35〜+20 ／ 粗利 0〜18
-//           稼働時期 -12〜+10 ／ 自社要員 +8 ／ 案件の鮮度 -8〜+7  （上限100）
+//           稼働時期 -12〜+10 ／ 自社要員 +8 ／ 鮮度（案件・要員それぞれ）-15〜+7  （上限100）
 // ===========================================================================
 function calcPriority(s, p, r) {
   var pts = [], reasons = [];
@@ -2214,14 +2214,23 @@ function calcPriority(s, p, r) {
   // ⑤ 自社要員（+8点）… 粗利がまるごと自社に入る
   if (s.source === 'SKET') { pts.push(8); reasons.push({t:'自社要員', c:'own'}); }
 
-  // ⑥ 案件の鮮度（-8〜+7点）… 古い案件は埋まっている可能性
-  var fr = getFresh(p.date || '');
-  if (fr.cls === 'f1')      pts.push(7);
-  else if (fr.cls === 'f2') pts.push(3);
-  else if (fr.cls === 'f4') { pts.push(-8); reasons.push({t:'案件が古い', c:'talk'}); }
+  // ⑥ 鮮度（案件・要員それぞれ -15〜+7点）… 登録から日がたつと、募集や営業が終わっている可能性が高い
+  //   ★2026/12/26：以前は目印の名前の食い違いで一度も効いていなかった。要員の古さも見るようにした（自社要員は除く）
+  //   ①〜⑤を100点までに収めてから足す（先に足すと、100点を超えた組で差がつかない）
+  var fp = freshPts_(p.date), fs = s.source === 'SKET' ? { v: 0, days: 0 } : freshPts_(s.date);
+  if (fp.v < 0) reasons.push({t:'案件 登録' + fp.days + '日前', c:'talk'});
+  if (fs.v < 0) reasons.push({t:'要員 登録' + fs.days + '日前', c:'talk'});
 
   var total = pts.reduce(function(a, b) { return a + b; }, 0);
-  return { score: Math.max(0, Math.min(100, total)), reasons: reasons };
+  var raw = Math.max(0, Math.min(100, total)) + fp.v + fs.v;   // 並べ替えには、100点で丸める前の値を使う
+  return { score: Math.max(0, Math.min(100, raw)), raw: raw, reasons: reasons };
+}
+// 登録からの日数を点数にする（7日以内 +7、14日以内 +3、21日以内 -8、それより古い -15。日付が読めなければ0）。GASの朝のメールと同じ
+function freshPts_(ds) {
+  var d = regDate_(ds);
+  if (!d) return { v: 0, days: 0 };
+  var days = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+  return { v: days <= 7 ? 7 : days <= 14 ? 3 : days <= 21 ? -8 : -15, days: days };
 }
 
 var PRI_CHIP = {
@@ -2390,7 +2399,7 @@ function renderHot() {
   // 並べ替え
   if (hotState.sort === 'priority') {
     list.sort(function(a, b) {
-      if (b.pri.score !== a.pri.score) return b.pri.score - a.pri.score;
+      if (b.pri.raw !== a.pri.raw) return b.pri.raw - a.pri.raw;
       return b.r.total - a.r.total;
     });
   } else if (hotState.sort === 'profit') {
