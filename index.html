@@ -255,6 +255,11 @@ textarea:focus{outline:none;border-color:#2563EB}
       <option value="成約">成約のみ</option>
       <option value="見送り">見送りのみ</option>
     </select>
+    <select class="si" style="width:170px" id="hotcond" onchange="hotState.cond=this.value;renderHot()">
+      <option value="" selected>条件：全て</option>
+      <option value="nored">条件：赤（合わない可能性）を除く</option>
+      <option value="ok">条件：警告なしだけ</option>
+    </select>
     <select class="si" style="width:120px" onchange="hotState.src=this.value;renderHot()">
       <option value="">スコア:全て</option><option value="ai">AI採点済のみ</option><option value="rule">未採点(ルール)のみ</option>
     </select>
@@ -1004,7 +1009,7 @@ function startMonth_(str) {
   var m2 = s.match(/(\d{1,2})\s*月/);
   if (m2) {
     var d = parseInt(m2[1],10) - 1 - now.getMonth();
-    return d < -6 ? d + 12 : d; // 年跨ぎ補正
+    return d < -6 ? d + 12 : d > 6 ? d - 12 : d; // 年跨ぎ補正（1月に見た「12月〜」は去年＝もう始められる）
   }
   return null;
 }
@@ -1245,6 +1250,115 @@ function mustBadge_(c, s) {
   return '<div style="width:100%;font-size:11px;line-height:1.5;margin-bottom:4px;padding:4px 8px;border-radius:6px;background:' + (good ? '#E8F7F2;color:#0F7A57' : '#FFFBEB;color:#B45309') + '">'
     + '<strong>必須 ' + c.ok + '/' + c.all + ' 記載あり（' + Math.floor(c.rate * 100) + '%）</strong>' + (rest ? '　残り：' + rest + (s.sheet_url ? ' をスキルシートで確認' : ' を所属会社に確認') : '') + '</div>';
 }
+// ===========================================================================
+// 出社条件・開始時期の確認（2026/12/26）
+//   見送り基準（出社条件・時期が合わない）をカードで分かるようにする。点数・並び順には使わず、自動で外すこともしない
+//   赤＝合わない可能性が高い ／ 黄＝確認が必要。登録の「希望」は2種類にまとめられていて原文と違うことがあるため、要員の原文から読む
+//   年齢・国籍・通勤時間は対象にしない
+// ===========================================================================
+// 原文のうち、勤務のしかたが書かれた行（経歴の説明らしい行は除く）
+function offLines_(d) {
+  return String(d || '').normalize('NFKC').replace(/https?:\/\/\S+/g, ' ').split(/\n/).map(function(l) { return l.trim(); }).filter(function(l) {
+    return /リモート|フルリモ|常駐|常勤|出社|出勤|在宅|テレワーク/.test(l) && l.length < 120
+      && !/経験|稼働し|直近約|リモート下|システムの|開発\(|支援を|開発を担当|テレワークシステム|端末持ち込み|(NW|ネットワーク|保守|監視|障害)の?リモート対応/.test(l);
+  });
+}
+// 要員が出社できる上限。5＝常駐可、1〜4＝週◯日まで、0＝フルリモートのみ、'part'＝リモート併用を希望（日数の記載なし）、null＝記載なし・どちらともいえない
+function staffOffice_(d) {
+  var who = {};
+  (String(d || '').normalize('NFKC').match(/\d\s*(人目|名目)|要員\s*[①②③④⑤1-9]/g) || []).forEach(function(x) { who[x.replace(/\s/g, '')] = true; });
+  if (Object.keys(who).length > 1) return null;   // 1つの原文に複数の人が書かれている
+  var t = offLines_(d).join('\n'), m, v = [];
+  if (!t) return null;
+  if (/常駐(勤務)?(も|まで|は)?\s*(で|に)?(可|OK|対応|相談|応相談)|常駐も?応?相談|常駐1H圏内可|(ハイブリッド・常駐|常駐・ハイブリッド)も可|常勤可|フル出社OK|(勤務形態|働き方)\s*:\s*常駐|柔軟に対応可|双方|常駐の場合|どちらも/i.test(t)
+      && !/常駐(は|も)?\s*(不可|NG|できない|難しい)/i.test(t)) return 5;
+  var a = /週に?\s*(\d)\s*(?:[~〜～\-,、・から]+\s*(\d))?\s*(?:日|回)?\s*(?:程度|ほど|以上)?\s*(?:の|まで)?\s*(?:出社|常駐)|出社\s*(?:は|が|:|併用\()?\s*週\s*(\d)\s*(?:[~〜～\-,、から]+\s*(\d))?|併用\s*\(週\s*(\d)\s*[~〜～\-]\s*(\d)\s*回/g;
+  while ((m = a.exec(t))) v.push(Math.max.apply(null, m.slice(1).filter(Boolean).map(Number)));
+  if (v.length) return Math.min(5, Math.max.apply(null, v));
+  if ((m = t.match(/リモート\s*週\s*(\d)\s*以上|週\s*(\d)(?:\s*[~〜～\-]\s*\d)?\s*(?:日|回)?\s*以上\s*リモート|週\s*(\d)\s*[~〜～\-]\s*\d\s*日?\s*(?:以上)?\s*リモート|リモート併用希望\s*\(週\s*(\d)/))) return Math.max(0, 5 - (m[1] || m[2] || m[3] || m[4]));
+  if (/週半分程度リモート|リモート比率\s*50/.test(t)) return 3;
+  if (/ハイブリッ[ドト]|併用|一部リモート|リモートメイン|リモート中心|一部出社可/.test(t)) return 'part';
+  if (/フルリモ|在宅\s*希望|基本リモート/.test(t)) return 0;
+  if (/リモート\s*(勤務)?(を)?希望|リモート案件/.test(t)) return 'part';
+  return null;
+}
+// 案件が求める出社の日数。5＝常駐、1〜4＝週◯日（幅があれば少ないほう）、0＝リモート、null＝ハイブリッドだが日数が不明、undefined＝勤務形態が不明
+function projOffice_(remote, d) {
+  var mode = workMode_(remote), t, m;
+  if (mode === '常駐') return 5;
+  if (mode === 'リモート') return 0;
+  if (mode !== 'ハイブリッド') return undefined;
+  t = offLines_(d).join('\n');
+  // 常駐が基本で、一部だけリモート（「キャッチアップ時は1週程度 常駐メイン」のような最初だけの話は除く）
+  if (t.split('\n').some(function(l) { return /基本常駐|常駐メイン|オフィス常駐|原則出社/.test(l) && !/キャッチアップ|当初|最初|初月|初日|立ち上|慣れる|リモート多め|\d\s*(週|か月|ヶ月|カ月)間?\s*(程度|ほど|は)/.test(l); })) return 4;
+  if ((m = t.match(/週に?\s*(\d)\s*(?:[~〜～\-]\s*\d)?\s*(?:日|回)?\s*(?:程度|ほど|以上)?\s*(?:の)?\s*(?:(?!リモ|テレ|在宅)[^\n、。\/()]){0,10}?(?:出社|出勤)|出社\s*(?:メイン|中心)?\s*\(\s*週\s*(\d)|出社\s*[:は]?\s*(?:が)?\s*週\s*(\d)(?!\s*(?:日|回)?\s*(?:リモート|テレワーク|在宅))/))) return Math.min(5, +(m[1] || m[2] || m[3]));
+  if ((m = t.match(/週に?\s*(\d)\s*(?:[~〜～\-]\s*(\d))?\s*(?:日|回)?\s*(?:程度|ほど)?\s*(?:の)?\s*(?:リモート|テレワーク|在宅)|(?:リモート|テレワーク|在宅)\s*[:は]?\s*週\s*(\d)/))) return Math.max(0, 5 - Math.max(m[1] || m[3], m[2] || 0));
+  return null;
+}
+// 常駐の案件のうち、原文に相談の余地が書かれているもの
+function softOnsite_(d) {
+  return offLines_(d).some(function(l) { return /リモート|在宅|テレワーク|出社|常駐/.test(l) && !/出勤|訪問|出張|立ち会い|夜間|休日/.test(l) && /確認中|調整可|可能性あり|(?:相談|応相談)(?:可|の上)|状況に応じ|状況により/.test(l) && (/相談可/.test(l) || !/(リモート|在宅|テレワーク)[^、。]{0,6}(不可|なし|無し)/.test(l)); });
+}
+// 地域によって出社の条件が違う要員（「大阪は常駐可、関東はフルリモート」など）
+function areaOffice_(d) {
+  return offLines_(d).some(function(l) { return /(都内|東京|関東|大阪|関西|京都|九州|福岡|仙台|市内)/.test(l) && /常駐|常勤/.test(l) && /フルリモ|週\s*\d\s*日?\s*出社/.test(l); });
+}
+// 開始日の候補。late＝true ならいちばん遅い候補（案件）、false ならいちばん早い候補（要員）。過ぎた日付は今日とみなす
+function startDate_(str, late, now) {
+  var c = [];
+  String(str || '').normalize('NFKC').split(/または|もしくは|又は|or|・|\s\/\s|、|\(/).forEach(function(x) {
+    if (/契約手続|開始可能な方|稼働可能/.test(x) && c.length && late) return;
+    if (/即|随時|すぐ/.test(x)) { c.push(+now); return; }
+    var m = x.match(/(\d{4})\s*[年\/\-]\s*(\d{1,2})(?:\s*[月\/\-]\s*(\d{1,2}))?/), y, mo, da;
+    if (m) { y = +m[1]; mo = +m[2]; da = +m[3] || 0; }
+    else if ((m = x.match(/(\d{1,2})\s*月\s*(?:(\d{1,2})\s*日)?|^\D*(\d{1,2})\/(\d{1,2})/))) {
+      mo = +(m[1] || m[3]); da = +(m[2] || m[4]) || 0; y = now.getFullYear();
+      if (mo - 1 - now.getMonth() < -6) y++;        // 12月に見た「2月〜」は来年
+      else if (mo - 1 - now.getMonth() > 6) y--;    // 1月に見た「12月〜」は去年（もう始められる）
+    } else return;
+    if (mo < 1 || mo > 12) return;
+    if (!da) da = /中旬/.test(x) ? 15 : /下旬|末/.test(x) ? 25 : 1;
+    c.push(Math.max(+new Date(y, mo - 1, da), +now));
+  });
+  return c.length ? (late ? Math.max : Math.min).apply(null, c) : null;
+}
+// 要員の開始が案件より何日遅いか（0＝間に合う、null＝どちらかの時期が不明）
+//   月だけの案件はその月の末日まで、日付のある案件は7日後まで、即日の案件は31日後までに始められれば間に合うとみなす
+function lagDays_(ps, ss, now) {
+  var p = startDate_(ps, true, now), s = startDate_(ss, false, now), d, e;
+  if (p === null || s === null) return null;
+  d = new Date(p);
+  if (p === +now) e = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 31);
+  else if (/\d\s*日|\/\s*\d+\s*\/\s*\d/.test(String(ps).normalize('NFKC'))) e = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7);
+  else e = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  return Math.max(0, Math.round((s - e) / 86400000));
+}
+// 戻り値：{ red: [文], yel: [文], memo: [詳細画面だけに出す文] }
+function condCheck_(s, p) {
+  var out = { red: [], yel: [], memo: [] }, n = new Date(), now = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  if (s._off === undefined) s._off = staffOffice_(s.desc);
+  if (p._off === undefined) { p._off = projOffice_(p.remote, p.desc); if (p._off === undefined) p._off = 'unknown'; p._offRaw = offLines_(p.desc).length > 0; p._offSoft = p._off === 5 && softOnsite_(p.desc); }
+  if (s._offArea === undefined) s._offArea = areaOffice_(s.desc);
+  var a = p._off, b = s._off, pl = a === 5 ? (p._offSoft ? '案件は常駐（原文に相談の余地あり）' : p._offRaw ? '案件は常駐' : '案件は登録上は常駐（原文に記載なし）') : a === null ? '案件の出社日数が不明' : '案件は週' + a + '日出社';
+  if (a !== 0 && a !== 'unknown') {
+    if (s._offArea) out.memo.push('要員は地域によって出社の条件が違います（原文を確認）');
+    if (b === null) out.memo.push('要員の出社の可否：原文からは分かりません');
+    else if (a === null) { if (b === 0) out.yel.push(pl + '、要員はフルリモート希望'); }
+    else if (b === 'part') { if (a === 5) out.yel.push(pl + '、要員はリモート併用を希望'); }
+    else if (b < a) (a === 5 && (!p._offRaw || p._offSoft) ? out.yel : out.red).push(pl + '、要員は' + (b === 0 ? 'フルリモート希望' : '週' + b + '日まで'));
+  }
+  var lag = lagDays_(p.start, s.start, now);
+  if (lag === null) out.memo.push('開始時期：どちらかが不明です');
+  else if (lag > 0) (lag > 31 ? out.red : out.yel).push('開始時期　案件「' + String(p.start).slice(0, 16) + '」、要員「' + String(s.start).slice(0, 16) + '」');
+  return out;
+}
+function condBadge_(c) {
+  var box = function(col, bg, ttl, list) {
+    return list.length ? '<div style="width:100%;font-size:11px;line-height:1.5;margin-bottom:4px;padding:4px 8px;border-radius:6px;background:' + bg + ';color:' + col + '"><strong>' + ttl + '</strong>　' + list.join(' ／ ') + '</div>' : '';
+  };
+  return box('#B91C1C', '#FEF2F2', '条件が合わない可能性', c.red) + box('#B45309', '#FFFBEB', '条件を確認', c.yel);
+}
+
 function scColor_(t) { return t >= 70 ? '#0F9D6E' : t >= 50 ? '#D97706' : '#6B7280'; }
 
 // ===========================================================================
@@ -2090,7 +2204,7 @@ function mkCard(r, i, sId, pId, isMatch) {
 // 🔥 ホットマッチ：全案件 × 全要員を横断し、スコアの高い組み合わせを抽出
 //   単価オーバーでも提案が通ることがあるため、除外はせず「色分け＋並べ替え」で見せる
 // ===========================================================================
-var hotState = { min: 65, q: '', src: '', unit: '', prop: '未提案', by: '', sort: 'priority', limit: 60 };
+var hotState = { min: 65, q: '', src: '', unit: '', prop: '未提案', by: '', cond: '', sort: 'priority', limit: 60 };
 
 // 担当を選んだら、その人が提案状況を付けた組み合わせだけを出す
 //   未提案には担当がいないので、「未提案のみ」のままなら「全て」に切り替える（全員に戻したら元に戻す）
@@ -2169,6 +2283,10 @@ function renderHot() {
       var hay = (x.p.name + ' ' + x.s.name + ' ' + x.s.source + ' ' + (x.p.skills||[]).join(' ') + ' ' + (x.s.skills||[]).join(' ')).toLowerCase();
       if (hay.indexOf(q) < 0) return false;
     }
+    if (hotState.cond) {
+      var cc = condCheck_(x.s, x.p);
+      if (cc.red.length || (hotState.cond === 'ok' && cc.yel.length)) return false;
+    }
     return true;
   });
 
@@ -2204,7 +2322,7 @@ function renderHot() {
     + (list.length !== cnt || hotState.by ? '（絞り込み後 <strong>' + list.length + '件</strong>）' : '')
     + ' ／ AI採点済 ' + aiCnt.toLocaleString() + 'ペア'
     + '<div style="margin-top:3px;font-size:11px;color:#9CA3AF">' + (hotState.by ? '※担当を選んでいる間は、その人の分をマッチ度に関係なく表示します' : '※単価オーバーでも提案が通る場合があるため、初期状態では除外していません') + '</div>'
-    + '<div style="margin-top:2px;font-size:11px;color:#6B7280">必須スキル：✓登録あり　○要員の原文に記載　△同系統　✕見当たらない（経験年数やレベルは見ていません）</div>';
+    + '<div style="margin-top:2px;font-size:11px;color:#6B7280">必須スキル：✓登録あり　○要員の原文に記載　△同系統　✕見当たらない（経験年数やレベルは見ていません）<br>条件：出社日数と開始時期を原文から読んだ目安です。見送る前に原文を確認してください</div>';
 
   var shown = list.slice(0, hotState.limit);
   if (!shown.length) { grid.innerHTML = '<div class="empty">条件に合う組み合わせがありません。マッチ度や単価の条件を緩めてください。</div>'; return; }
@@ -2221,7 +2339,7 @@ function renderHot() {
     var prefAll = prefList.filter(function(sk) { return prefHitL.indexOf(sk) >= 0; }).map(function(sk) { return '<span class="stag hit">✓ ' + sk + '</span>'; })
       .concat(prefList.filter(function(sk) { return prefHitL.indexOf(sk) < 0; }).map(function(sk) { return '<span class="stag neu">' + sk + '</span>'; }));
     var more_ = function(n) { return n > 0 ? '<span class="stag neu">ほか' + n + '</span>' : ''; };
-    var tags = mustBadge_(cv, x.s);
+    var tags = condBadge_(condCheck_(x.s, x.p)) + mustBadge_(cv, x.s);
     if (mustAll.length) tags += '<div style="width:100%;display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:4px"><span class="sklbl must">必須</span>' + mustAll.slice(0, 8).join('') + more_(mustAll.length - 8) + '</div>';
     if (prefAll.length) tags += '<div style="width:100%;display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="sklbl pref">尚可</span>' + prefAll.slice(0, 6).join('') + more_(prefAll.length - 6) + '</div>';
     var pc = priColor_(x.pri.score);
@@ -2905,9 +3023,12 @@ function openDet(sId, pId, isMatch) {
   h += '<div class="drow"><span class="dlbl">稼働開始</span><span class="dval">' + p.start + '</span></div>';
   h += '<div class="drow"><span class="dlbl">勤務形態</span><span class="dval">' + p.remote + (p.location?'（'+p.location+'）':'') + '</span></div>';
   h += '<div class="drow"><span class="dlbl">情報元</span><span class="dval">' + p.source + '</span></div>';
-  [['勤務地判定', sc.locNote], ['単価判定', sc.unitNote], ['時期判定', sc.timeNote]].forEach(function(x) {
+  var cd = condCheck_(s, p);
+  [['勤務地判定', sc.locNote], ['単価判定', sc.unitNote]].forEach(function(x) {
     if (x[1]) h += '<div class="drow"><span class="dlbl">' + x[0] + '</span><span class="dval" style="color:#D97706">⚠ ' + x[1] + '</span></div>';
   });
+  h += condBadge_(cd);
+  if (cd.memo.length) h += '<div style="font-size:11px;color:#6B7280;margin-bottom:4px">' + cd.memo.join(' ／ ') + '</div>';
   h += mustBadge_(cv, s);
   h += '<div class="dtags">' + skillTags + '</div>';
   if (prefTags) h += '<div style="font-size:11px;color:#6B7280;margin-top:4px">尚可スキル</div><div class="dtags">' + prefTags + '</div>';
